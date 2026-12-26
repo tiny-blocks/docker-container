@@ -8,16 +8,18 @@ use TinyBlocks\DockerContainer\Address;
 use TinyBlocks\DockerContainer\DisposableContainer;
 use TinyBlocks\DockerContainer\EnvironmentVariables;
 use TinyBlocks\DockerContainer\ExecutionCompleted;
+use TinyBlocks\DockerContainer\InspectableContainer;
+use TinyBlocks\DockerContainer\MappedPorts;
 use TinyBlocks\DockerContainer\MySQL\MySQLContainerStarted;
 use TinyBlocks\Time\Duration;
 
-final readonly class MySQLStarted implements MySQLContainerStarted, DisposableContainer
+final readonly class MySQLStarted implements DisposableContainer, InspectableContainer, MySQLContainerStarted
 {
-    private function __construct(private DisposableContainer $containerStarted)
+    private function __construct(private InspectableContainer&DisposableContainer $containerStarted)
     {
     }
 
-    public static function from(DisposableContainer $containerStarted): MySQLStarted
+    public static function from(InspectableContainer&DisposableContainer $containerStarted): MySQLStarted
     {
         return new MySQLStarted(containerStarted: $containerStarted);
     }
@@ -37,9 +39,24 @@ final readonly class MySQLStarted implements MySQLContainerStarted, DisposableCo
         $this->containerStarted->remove();
     }
 
+    public function getLogs(): string
+    {
+        return $this->containerStarted->getLogs();
+    }
+
     public function getName(): string
     {
         return $this->containerStarted->getName();
+    }
+
+    public function isHealthy(): bool
+    {
+        return $this->containerStarted->isHealthy();
+    }
+
+    public function isRunning(): bool
+    {
+        return $this->containerStarted->isRunning();
     }
 
     public function getAddress(): Address
@@ -50,6 +67,11 @@ final readonly class MySQLStarted implements MySQLContainerStarted, DisposableCo
     public function getJdbcUrl(array $options = self::DEFAULT_JDBC_OPTIONS): string
     {
         return JdbcUrl::from(containerStarted: $this->containerStarted)->toString(options: $options);
+    }
+
+    public function getMappedPorts(): MappedPorts
+    {
+        return $this->containerStarted->getMappedPorts();
     }
 
     public function stopOnShutdown(): void

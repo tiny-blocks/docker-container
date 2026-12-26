@@ -13,6 +13,7 @@ interface ContainerReady
      * Tells whether the container dependency is ready to accept connections.
      *
      * @return bool True if the dependency is ready, false otherwise.
+     * @phpstan-impure
      */
     public function isReady(): bool;
 }

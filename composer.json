@@ -25,7 +25,7 @@
         "php": "^8.5",
         "symfony/process": "^8.1",
         "tiny-blocks/collection": "^2.6",
-        "tiny-blocks/ksuid": "^2.0",
+        "tiny-blocks/ksuid": "^3.0",
         "tiny-blocks/time": "^2.7"
     },
     "require-dev": {
@@ -50,6 +50,8 @@
         },
         "files": [
             "tests/Unit/Internal/Containers/Overrides/host.php",
+            "tests/Unit/Internal/Waits/Overrides/clock.php",
+            "tests/Unit/Internal/Waits/Overrides/socket.php",
             "tests/Unit/Waits/Overrides/clock.php"
         ]
     },

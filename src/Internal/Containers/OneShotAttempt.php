@@ -35,8 +35,9 @@ final readonly class OneShotAttempt
             }
 
             throw new ContainerExitUnsuccessful(name: $this->name->value, output: $execution->getOutput());
-        } catch (DockerCommandExecutionFailed) {
-            throw ContainerWaitTimeout::forExit(name: $this->name->value, timeout: $this->timeout);
+        } catch (DockerCommandExecutionFailed $failure) {
+            throw ContainerWaitTimeout::forExit(name: $this->name->value, timeout: $this->timeout)
+                ->causedBy(cause: $failure);
         } finally {
             $this->client->execute(command: DockerRemove::from(id: $id));
         }

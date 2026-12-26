@@ -779,6 +779,30 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
     }
 
+    public function testMigrateWhenFlywayOutlastsTimeoutThenTheInterruptedCommandIsItsCause(): void
+    {
+        /** @Given a Flyway container */
+        $flyway = FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client);
+
+        /** @And the Docker daemon creates the Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the attached run is interrupted while a migration runs */
+        $interruption = DockerCommandExecutionFailed::from(
+            reason: 'Output: <Migrating schema to version 2>.',
+            command: 'docker start --attach 6acae5967be0'
+        );
+        $this->client->withDockerAttachedStartException(exception: $interruption);
+
+        try {
+            /** @When migrate is called */
+            $flyway->migrate();
+        } catch (ContainerWaitTimeout $timeout) {
+            /** @Then the interruption should be kept as the cause */
+            self::assertSame($interruption, $timeout->getPrevious());
+        }
+    }
+
     public function testCleanAndMigrateSchemasThenEnablesCleanAndReplacesTheFlywayEntrypoint(): void
     {
         /** @Given a Flyway container */
@@ -818,6 +842,23 @@ final class FlywayDockerContainerTest extends TestCase
 
         /** @When migrate is called */
         $flyway->migrate();
+    }
+
+    public function testMigrateWhenCommandTimeoutIsGivenThenTheCopyOfTheMigrationsIsBoundedByIt(): void
+    {
+        /** @Given a Flyway container with migrations and a command timeout of ten minutes */
+        $flyway = FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client)
+            ->withMigrations(pathOnHost: '/host/migrations')
+            ->withCommandTimeout(timeout: Duration::fromSeconds(seconds: 600));
+
+        /** @And the Docker daemon creates the Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @When migrate is called */
+        $flyway->migrate();
+
+        /** @Then the copy and the removal should carry it, while the creation and the run keep their own */
+        self::assertSame([300, 600, 120, 600], $this->client->getRequestedTimeouts());
     }
 
     public function testCleanAndMigrateSchemasWhenTimeoutIsGivenThenWaitsUpToThatTimeoutPerSchema(): void

@@ -15,12 +15,15 @@ final readonly class ContainerInspector
 
     public function inspect(DockerCommand $command): ?ContainerInspection
     {
-        $inspectPayload = json_decode($this->client->execute(command: $command)->getOutput(), true);
+        return ContainerInspection::tryFrom(output: $this->client->execute(command: $command)->getOutput());
+    }
 
-        if (!is_array($inspectPayload) || empty($inspectPayload[0]) || !is_array($inspectPayload[0])) {
-            return null;
-        }
+    public function statusOf(DockerCommand $command): ContainerStatus
+    {
+        $output = $this->client->execute(command: $command)->getOutput();
 
-        return ContainerInspection::from(inspectResult: $inspectPayload[0]);
+        return (
+            ContainerInspection::tryFrom(output: $output)?->status() ?? ContainerStatus::fromFailure(output: $output)
+        );
     }
 }

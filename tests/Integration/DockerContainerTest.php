@@ -7,10 +7,15 @@ namespace Test\Integration;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 use TinyBlocks\DockerContainer\Exceptions\ContainerExitUnsuccessful;
+use TinyBlocks\DockerContainer\Exceptions\ContainerNotReusable;
+use TinyBlocks\DockerContainer\Exceptions\ContainerStoppedUnexpectedly;
 use TinyBlocks\DockerContainer\FlywayDockerContainer;
 use TinyBlocks\DockerContainer\GenericDockerContainer;
 use TinyBlocks\DockerContainer\MySQL\MySQLContainerStarted;
 use TinyBlocks\DockerContainer\MySQLDockerContainer;
+use TinyBlocks\DockerContainer\Waits\Conditions\CommandSuccessful;
+use TinyBlocks\DockerContainer\Waits\Conditions\LogMessageWritten;
+use TinyBlocks\DockerContainer\Waits\ContainerWaitForCondition;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitForTime;
 use TinyBlocks\Time\Duration;
 
@@ -195,6 +200,74 @@ final class DockerContainerTest extends TestCase
             10,
             MySQLRepository::connectFrom(container: self::$mySQLStarted)->allRecordsFrom(table: 'xpto')
         );
+    }
+
+    public function testRunWhenConditionsAreGivenThenEachHoldsOnceTheContainerIsReady(): void
+    {
+        /** @Given a container that takes a moment to write a message and to create a file */
+        $container = GenericDockerContainer::from(image: 'alpine:3.22')
+            ->withWaitAfterStarted(
+                wait: ContainerWaitForCondition::untilSatisfied(
+                    condition: LogMessageWritten::containing(message: 'listening')
+                )
+            )
+            ->withWaitAfterStarted(
+                wait: ContainerWaitForCondition::untilSatisfied(
+                    condition: CommandSuccessful::running(commands: ['test', '-f', '/tmp/ready'])
+                )
+            );
+
+        /** @When the container is started */
+        $started = $container->run(
+            commands: ['sh', '-c', 'sleep 1; echo listening >&2; sleep 1; touch /tmp/ready; exec sleep 60']
+        );
+
+        /** @Then it should be running, and its logs should carry the message */
+        $started->stopOnShutdown();
+        self::assertTrue($started->isRunning());
+        self::assertSame("listening\n", $started->getLogs());
+    }
+
+    public function testRunWhenContainerStopsAtStartupThenTheFailureCarriesItsLogsAtOnce(): void
+    {
+        /** @Given a container that stops before the message it is waited for */
+        $container = GenericDockerContainer::from(image: 'alpine:3.22')
+            ->withWaitAfterStarted(
+                wait: ContainerWaitForCondition::untilSatisfied(
+                    condition: LogMessageWritten::containing(message: 'listening')
+                )
+            );
+
+        /** @Then the failure should carry what the container wrote */
+        $this->expectException(ContainerStoppedUnexpectedly::class);
+        $this->expectExceptionMessage('Last log lines: <missing setting>.');
+
+        /** @When the container is started */
+        $container->run(commands: ['sh', '-c', 'sleep 1; echo missing setting >&2; sleep 1; exit 1']);
+    }
+
+    public function testRunIfNotExistsWhenContainerIsStoppedThenItIsNeitherReusedNorRemoved(): void
+    {
+        /** @Given a container that Docker keeps once it stops */
+        $container = GenericDockerContainer::from(image: 'alpine:3.22')
+            ->withName(name: sprintf('test-stopped-%s', gethostname()))
+            ->withoutAutoRemove();
+
+        /** @And the container is started */
+        $started = $container->run(commands: ['sleep', '60']);
+
+        /** @And it is removed at the end of the tests */
+        $started->stopOnShutdown();
+
+        /** @And it has stopped */
+        $started->stop(gracePeriod: Duration::fromSeconds(seconds: 0));
+
+        /** @Then an exception naming its status should be thrown */
+        $this->expectException(ContainerNotReusable::class);
+        $this->expectExceptionMessage('exists but is <exited>, so it cannot be reused.');
+
+        /** @When a container of the same name is asked for */
+        $container->runIfNotExists();
     }
 
     public function testRunToCompletionWhenCommandFailsThenContainerExitUnsuccessfulCarriesItsError(): void

@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace TinyBlocks\DockerContainer\Waits;
 
-use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
+use TinyBlocks\DockerContainer\ContainerStarted;
+use TinyBlocks\DockerContainer\Internal\Containers\UnwatchedContainer;
+use TinyBlocks\DockerContainer\Internal\Containers\WatchableContainer;
+use TinyBlocks\DockerContainer\Internal\Waits\ReadinessPoll;
 use TinyBlocks\DockerContainer\Waits\Conditions\ContainerReady;
 use TinyBlocks\Time\Duration;
 
@@ -13,12 +16,13 @@ use TinyBlocks\Time\Duration;
  *
  * <p>The condition is checked at least once, even when the timeout is zero, and again 250 milliseconds after each
  * check that fails. The time each check takes counts toward the timeout, which defaults to 30 seconds.</p>
+ *
+ * <p>Applied after a container starts, it also ends as soon as that container stops, with
+ * <code>ContainerStoppedUnexpectedly</code>.</p>
  */
-final readonly class ContainerWaitForDependency implements ContainerWaitBeforeStarted
+final readonly class ContainerWaitForDependency implements ContainerWaitBeforeStarted, ContainerWaitAfterStarted
 {
-    private const int NANOSECONDS_PER_SECOND = 1_000_000_000;
     private const int DEFAULT_TIMEOUT_IN_SECONDS = 30;
-    private const int POLL_INTERVAL_IN_MICROSECONDS = 250_000;
 
     private function __construct(private Duration $timeout, private ContainerReady $condition)
     {
@@ -38,19 +42,18 @@ final readonly class ContainerWaitForDependency implements ContainerWaitBeforeSt
         );
     }
 
+    public function waitAfter(ContainerStarted $containerStarted): void
+    {
+        $container = $containerStarted instanceof WatchableContainer ? $containerStarted : new UnwatchedContainer();
+
+        new ReadinessPoll(timeout: $this->timeout, condition: $this->condition, container: $container)->untilReady();
+    }
+
     public function waitBefore(): void
     {
-        $deadline = (hrtime(true) + ($this->timeout->toSeconds() * self::NANOSECONDS_PER_SECOND));
+        $container = new UnwatchedContainer();
 
-        do {
-            if ($this->condition->isReady()) {
-                return;
-            }
-
-            usleep(self::POLL_INTERVAL_IN_MICROSECONDS);
-        } while (hrtime(true) < $deadline);
-
-        throw ContainerWaitTimeout::forReadiness(timeout: $this->timeout);
+        new ReadinessPoll(timeout: $this->timeout, condition: $this->condition, container: $container)->untilReady();
     }
 
     /**

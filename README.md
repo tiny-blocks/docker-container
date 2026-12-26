@@ -15,14 +15,18 @@
     + [Setting volume mappings](#setting-volume-mappings)
     + [Setting tmpfs mounts](#setting-tmpfs-mounts)
     + [Setting environment variables](#setting-environment-variables)
+    + [Setting the user](#setting-the-user)
     + [Disabling auto-remove](#disabling-auto-remove)
     + [Setting the image pull timeout](#setting-the-image-pull-timeout)
+    + [Setting the command timeout](#setting-the-command-timeout)
     + [Copying files to a container](#copying-files-to-a-container)
     + [Stopping a container](#stopping-a-container)
     + [Stopping on shutdown](#stopping-on-shutdown)
     + [Executing commands after startup](#executing-commands-after-startup)
+    + [Reading the logs and the state](#reading-the-logs-and-the-state)
     + [Wait strategies](#wait-strategies)
         - [Waiting for a fixed time](#waiting-for-a-fixed-time)
+        - [Waiting for a condition](#waiting-for-a-condition)
         - [Waiting for a dependency](#waiting-for-a-dependency)
     + [MySQL container](#mysql-container)
         - [Configuring MySQL options](#configuring-mysql-options)
@@ -113,14 +117,22 @@ Starts a container only if a container with the same name does not exist yet, an
 `SharedContainer` is shared by every PHP process that asks for the same name (as in mutation testing), so it offers
 neither `stopOnShutdown()` nor `remove()`: no single process owns it. When the code runs inside Docker, the first
 container a process creates also starts a reaper container for that process. Once the test runner container exits,
-the reaper removes every container the process created, in any state, and the networks it created that nothing uses
-anymore. It finds them by the label of the process (see [Stopping on shutdown](#stopping-on-shutdown)), so the
-containers and networks of other processes are never touched. The wait strategies registered with
-`withWaitAfterStarted()` apply only when a new container starts.
+even when Docker keeps it, the reaper removes every container the process created, in any state, and the networks it
+created that nothing uses anymore. It finds them by the label of the process (see
+[Stopping on shutdown](#stopping-on-shutdown)), so the containers and networks of other processes are never touched.
+The wait strategies registered with `withWaitAfterStarted()` apply only when a new container starts.
+
+The reaper finds the test runner by its host name, which Docker sets to the container ID. A runner with a host name of
+its own is found only when it is also the name of the container, so give both the same value. The reaper removes
+nothing when it cannot find the runner, and a reaper that cannot start never prevents the container from starting.
 
 Processes that ask for the same name at the same time are safe: Docker lets only one of them create the container,
 and the others reuse it. A container another process has created but not started yet is handed over only once it
 has started, so its address already carries the ports Docker assigned.
+
+Only a running container is reused. One that Docker is about to remove is waited for and replaced by a new container.
+One that is stopped or paused raises `ContainerNotReusable`, and is neither started nor removed, since its data may
+still matter to whoever kept it.
 
 ```php
 $container->runIfNotExists();
@@ -146,8 +158,9 @@ $execution = GenericDockerContainer::from(image: 'alpine:3.22')
 $execution->getOutput(); # "done\n"
 ```
 
-A non-zero exit raises `ContainerExitUnsuccessful` carrying what the container wrote to its standard error. A
-container still running when the timeout elapses raises `ContainerWaitTimeout`.
+A non-zero exit raises `ContainerExitUnsuccessful` carrying what the container wrote to its standard error, or to its
+standard output when the standard error is empty. A container still running when the timeout elapses raises
+`ContainerWaitTimeout`, whose previous exception carries the last lines it wrote.
 
 The removal runs in the PHP process that started the container. If that process is killed while the container runs,
 the container is left behind.
@@ -168,8 +181,8 @@ $alreadyRunning = $started->wasReused();
 
 Sets the Docker network the container should join. The network is created automatically when the container runs, if
 it does not already exist. Networks created by the library are labeled with `tiny-blocks.docker-container=true` and
-with the label of the process that created them, for safe cleanup. When a cleanup running in parallel removes the network before the container starts, the network is
-created again and the container is started once more.
+with the label of the process that created them, for safe cleanup. When a cleanup running in parallel removes the
+network before the container starts, the network is created again and the container is started once more.
 
 ```php
 $container = $container->withNetwork(name: 'my-network');
@@ -192,6 +205,30 @@ $ports = $started->getAddress()->getPorts();
 $ports->firstExposedPort();  # 80   (container-internal)
 $ports->firstHostPort();     # 8080 (host-accessible)
 ```
+
+A container that maps several ports is better read through `getMappedPorts()`, which looks each port up by the port
+inside the container and answers `null` for a port that is not mapped:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\DockerContainer\GenericDockerContainer;
+
+$started = GenericDockerContainer::from(image: 'rabbitmq:4-management-alpine')
+    ->withPortMapping(portOnHost: 0, portOnContainer: 5672)
+    ->withPortMapping(portOnHost: 0, portOnContainer: 15672)
+    ->run();
+
+$ports = $started->getMappedPorts();
+
+$ports->hostPortOf(portOnContainer: 15672);       # e.g. 49154 (host-accessible)
+$ports->connectionPortOf(portOnContainer: 15672); # 15672 inside Docker, e.g. 49154 on host
+```
+
+`connectionPortOf()` goes together with `getAddress()->getHostForConnection()`
+(see [Environment-aware connection](#environment-aware-connection)).
 
 ### Setting volume mappings
 
@@ -218,9 +255,19 @@ Adds an environment variable to the container.
 $container = $container->withEnvironmentVariable(key: 'APP_ENV', value: 'testing');
 ```
 
+### Setting the user
+
+By default, every container runs as `root`, whatever user its image declares, so the files copied or mounted into it
+are always readable. Images that refuse to run as `root` need `withImageUser()`, which keeps the user the image
+declares. Those files must then be readable by that user.
+
+```php
+$container = $container->withImageUser();
+```
+
 ### Disabling auto-remove
 
-By default, containers are removed when stopped. This disables that behavior.
+By default, containers are removed when stopped, and their logs with them. This disables that behavior.
 
 ```php
 $container = $container->withoutAutoRemove();
@@ -239,6 +286,24 @@ declare(strict_types=1);
 use TinyBlocks\Time\Duration;
 
 $container = $container->withPullTimeout(timeout: Duration::fromSeconds(seconds: 600));
+```
+
+### Setting the command timeout
+
+Bounds how long each Docker command that has no timeout of its own may take, such as a file copied into the container
+or a command run inside it. Until it is set, the default of the client applies, 60 seconds for the local `docker`
+executable. Raise it to copy large files or to import a large dump. The MySQL and Flyway containers offer it too.
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\DockerContainer\GenericDockerContainer;
+use TinyBlocks\Time\Duration;
+
+$container = GenericDockerContainer::from(image: 'alpine:3.22')
+    ->withCommandTimeout(timeout: Duration::fromSeconds(seconds: 600));
 ```
 
 ### Copying files to a container
@@ -268,8 +333,12 @@ $result = $started->stop(gracePeriod: Duration::fromSeconds(seconds: 10));
 
 ### Stopping on shutdown
 
-Registers a container started by `run()` to be forcefully removed when the PHP process exits. On shutdown, the
-following cleanup is performed automatically:
+Registers a container started by `run()` to be forcefully removed when the PHP process ends, whether the script
+completes, calls `exit`, or fails with an uncaught error. PHP runs no shutdown function when a signal ends the process,
+as Ctrl+C or `docker stop` does, unless the script handles that signal. Inside Docker the reaper then removes the
+container (see [Running if not exists](#running-if-not-exists)). On the host it is left behind.
+
+On shutdown, the following cleanup is performed automatically:
 
 - The container is killed and removed (`docker rm --force --volumes`).
 - Anonymous volumes created by the container (e.g., MySQL's `/var/lib/mysql`) are removed.
@@ -301,11 +370,38 @@ $result->getOutput();
 $result->isSuccessful();
 ```
 
+When the command fails, the output is what it wrote to its standard error, or to its standard output when the standard
+error is empty.
+
+### Reading the logs and the state
+
+Every started container answers for its own logs and state:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\DockerContainer\GenericDockerContainer;
+
+$started = GenericDockerContainer::from(image: 'redis:8-alpine')->run();
+
+$started->getLogs();   # Everything the container wrote so far, to both outputs.
+$started->isRunning(); # true
+$started->isHealthy(); # false, since the image declares no health check.
+```
+
+These methods, and `getMappedPorts()`, belong to `InspectableContainer`, which extends `ContainerStarted`.
+
 ### Wait strategies
 
 Wait strategies are part of the definition. `withWaitBeforeRun()` adds a `ContainerWaitBeforeStarted`, applied before
 the container runs, and `withWaitAfterStarted()` adds a `ContainerWaitAfterStarted`, applied after `run()` starts the
 container. Each method adds to the strategies already registered, and they apply in the order they were added.
+
+A strategy that polls the started container also watches it. When the container stops before it is ready, the wait ends
+at once with `ContainerStoppedUnexpectedly`, which carries the last lines of its logs. When the container stops within
+moments of starting, Docker may discard its logs before they are read, and `withoutAutoRemove()` keeps them.
 
 #### Waiting for a fixed time
 
@@ -326,11 +422,56 @@ $container = $container
     ->withWaitAfterStarted(wait: $pause);
 ```
 
+#### Waiting for a condition
+
+Checks a condition on the container that has just started until it is satisfied, pausing 250 milliseconds after each
+check that fails. Raises `ContainerWaitTimeout` once the timeout (30 seconds by default) elapses.
+
+| Condition            | Created by                                           | Satisfied once                                                        |
+|----------------------|------------------------------------------------------|-----------------------------------------------------------------------|
+| `PortListening`      | `on(portOnContainer: 6379)`                          | The TCP port accepts a connection and keeps it open.                  |
+| `HttpSuccessful`     | `at(path: '/health', portOnContainer: 80)`           | A plain HTTP GET is answered with a 2xx status.                       |
+| `CommandSuccessful`  | `running(commands: ['redis-cli', 'ping'])`           | The command exits with status zero inside the container.              |
+| `LogMessageWritten`  | `containing(message: ...)`, `matching(pattern: ...)` | The logs contain the message, or match the regular expression.        |
+| `HealthCheckPassing` | `ofImage()`                                          | The health check the image declares reports the container as healthy. |
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\DockerContainer\GenericDockerContainer;
+use TinyBlocks\DockerContainer\Waits\Conditions\CommandSuccessful;
+use TinyBlocks\DockerContainer\Waits\Conditions\LogMessageWritten;
+use TinyBlocks\DockerContainer\Waits\ContainerWaitForCondition;
+use TinyBlocks\Time\Duration;
+
+$started = GenericDockerContainer::from(image: 'redis:8-alpine')
+    ->withWaitAfterStarted(
+        wait: ContainerWaitForCondition::untilSatisfied(
+            condition: LogMessageWritten::containing(message: 'Ready to accept connections')
+        )
+    )
+    ->withWaitAfterStarted(
+        wait: ContainerWaitForCondition::untilSatisfied(
+            condition: CommandSuccessful::running(commands: ['redis-cli', 'ping'])
+        )->withTimeout(timeout: Duration::fromSeconds(seconds: 10))
+    )
+    ->run();
+```
+
+`PortListening` and `HttpSuccessful` connect from the PHP process. On the host the port must be mapped, or
+`PortNotMapped` is raised. Inside Docker the container must join, with `withNetwork()`, a network the PHP process is
+on.
+
+Any other condition is a class that implements `ContainerCondition`, which receives the started container.
+
 #### Waiting for a dependency
 
 Checks a readiness condition until it holds, pausing 250 milliseconds after each check that fails, and raises
 `ContainerWaitTimeout` once the timeout (30 seconds by default) elapses. The time each check takes counts toward the
-timeout. This is useful when one container depends on another being fully ready.
+timeout. This is useful when one container depends on another being fully ready. The same strategy can be given to
+`withWaitAfterStarted()`, to poll a `ContainerReady` condition once the container has started.
 
 ```php
 <?php
@@ -363,6 +504,9 @@ are configured. A setup MySQL rejects raises `DockerCommandExecutionFailed` carr
 from `run()` that never accepts connections, or whose setup fails, is removed before the failure is raised. Both
 return a `MySQLContainerStarted`: the one from `run()` is also a `DisposableContainer`, and the one from
 `runIfNotExists()` is also a `SharedContainer`.
+
+A MySQL container that stops while it starts, such as one without a root password, raises
+`ContainerStoppedUnexpectedly` with the last lines of its logs.
 
 #### Configuring MySQL options
 
@@ -473,7 +617,8 @@ Use `firstHostPort()` when connecting from the host machine (e.g., tests running
 
 The `Address` and `Ports` contracts provide environment-aware methods that automatically resolve the correct host and
 port for connecting to a container. These methods detect whether the caller is running inside Docker or on the host
-machine:
+machine. Inside Docker, both must be on the same user-defined network for the host name to resolve, so set it with
+`withNetwork()`. The library connects the PHP container to that network when it is not on it yet:
 
 ```php
 <?php
@@ -484,6 +629,7 @@ use TinyBlocks\DockerContainer\MySQLDockerContainer;
 
 $started = MySQLDockerContainer::from(image: 'mysql:8.4')
     ->withName(name: 'my-database')
+    ->withNetwork(name: 'my-network')
     ->withDatabase(database: 'my_database')
     ->withPortMapping(portOnHost: 0, portOnContainer: 3306)
     ->withRootPassword(rootPassword: 'root')
@@ -639,18 +785,26 @@ The exceptions consumers may catch live in `TinyBlocks\DockerContainer\Exception
 
 | Exception                      | Raised when                                                                          |
 |--------------------------------|--------------------------------------------------------------------------------------|
-| `DockerCommandExecutionFailed` | A Docker command cannot run, exceeds its timeout, or reports a failure.              |
-| `ContainerWaitTimeout`         | A readiness condition does not hold, or a one-shot container does not exit, in time. |
-| `ContainerExitUnsuccessful`    | A one-shot container, such as Flyway, exits with a non-zero status.                  |
+| `PortNotMapped`                | A wait strategy needs a port of the container that is not mapped to the host.        |
 | `ImageNameEmpty`               | A container is created from an empty image name.                                     |
 | `SchemaListEmpty`              | `cleanAndMigrateSchemas()` is called with an empty list of schemas.                  |
+| `ContainerWaitTimeout`         | A readiness condition does not hold, or a one-shot container does not exit, in time. |
+| `ContainerNotReusable`         | `runIfNotExists()` finds a container of the same name that is stopped or paused.     |
+| `ContainerNotInspectable`      | A `ContainerWaitForCondition` is applied to a container of a type of your own.       |
+| `ContainerExitUnsuccessful`    | A one-shot container, such as Flyway, exits with a non-zero status.                  |
+| `ContainerStoppedUnexpectedly` | A container stops while a wait strategy waits for it to be ready.                    |
+| `DockerCommandExecutionFailed` | A Docker command cannot run, exceeds its timeout, or reports a failure.              |
 
-`ContainerExitUnsuccessful` carries what the container wrote to its standard error, so a failed migration reports the
-Flyway error itself:
+`ContainerExitUnsuccessful` carries what the container wrote to its standard error, or to its standard output when the
+standard error is empty, so a failed migration reports the Flyway error itself:
 
 ```text
 Container <2xG1...> did not exit successfully. Output: <ERROR: Validate failed: Migrations have failed validation>.
 ```
+
+The Docker command an exception names shows `***` in place of the value of every argument written as `name=value`,
+which covers every environment variable, and of the password MySQL is given, so the message can go to the log of a CI
+job. What the container itself wrote is carried as it is.
 
 ### Using a custom Docker client
 
@@ -792,7 +946,8 @@ $flyway->onlyWhenEnabled(variable: 'RUN_MIGRATIONS')->cleanAndMigrateSchemas(sch
 runs in parallel (two terminals, two CI jobs on one host) share one database: one run cleans the schema the other is
 using, and the first run to finish reaps the container from under the other. Suffixing the name with `gethostname()`
 keeps the sharing inside one run, because inside Docker the host name is the ID of the runner container, unique per
-`docker run`, and still identical in every process that run starts.
+`docker run`, and still identical in every process that run starts. A runner started with a fixed host name loses that,
+and the reaper finds it only when the container carries that same name.
 
 ### 02. Why do run() and runIfNotExists() return different types?
 

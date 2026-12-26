@@ -10,6 +10,7 @@ use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\Exceptions\ImageNameEmpty;
 use TinyBlocks\DockerContainer\Exceptions\SchemaListEmpty;
 use TinyBlocks\DockerContainer\Internal\Client\CommandLineDockerClient;
+use TinyBlocks\DockerContainer\Internal\Client\TimeBoundClient;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\ContainerDefinition;
 use TinyBlocks\DockerContainer\Internal\Containers\Drivers\Flyway\FlywaySchemas;
 use TinyBlocks\DockerContainer\Internal\Containers\Drivers\Flyway\FlywaySettings;
@@ -261,6 +262,21 @@ final readonly class FlywayDockerContainer
     public function withPullTimeout(Duration $timeout): FlywayDockerContainer
     {
         return clone($this, ['definition' => $this->definition->withPullTimeout(timeout: $timeout)]);
+    }
+
+    /**
+     * Returns a copy of the FlywayDockerContainer with the timeout of its plain Docker commands replaced.
+     *
+     * <p>The timeout bounds the copy of the migrations into the container, and every other Docker command that has no
+     * timeout of its own. Until it is set, the default timeout of the client applies, 60 seconds for the local docker
+     * executable. withTimeout() still bounds how long Flyway itself may run.</p>
+     *
+     * @param Duration $timeout The longest time each command may take.
+     * @return FlywayDockerContainer The copy with the new command timeout.
+     */
+    public function withCommandTimeout(Duration $timeout): FlywayDockerContainer
+    {
+        return clone($this, ['client' => new TimeBoundClient(client: $this->client, timeout: $timeout)]);
     }
 
     /**
