@@ -6,6 +6,7 @@ namespace Test\Unit;
 
 use Test\Models\InspectResponseFixture;
 use TinyBlocks\DockerContainer\DisposableContainer;
+use TinyBlocks\DockerContainer\InspectableContainer;
 use TinyBlocks\DockerContainer\MySQL\MySQLContainerStarted;
 use TinyBlocks\DockerContainer\MySQLDockerContainer;
 
@@ -20,7 +21,7 @@ final class RunningMySQLContainer
         string $database,
         string $hostname,
         ?int $port = null
-    ): MySQLContainerStarted&DisposableContainer {
+    ): DisposableContainer&InspectableContainer&MySQLContainerStarted {
         $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $client)
             ->withName(name: $hostname)
             ->withDatabase(database: $database)

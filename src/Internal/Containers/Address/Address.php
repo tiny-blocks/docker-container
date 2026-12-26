@@ -6,11 +6,10 @@ namespace TinyBlocks\DockerContainer\Internal\Containers\Address;
 
 use TinyBlocks\DockerContainer\Address as ContainerAddress;
 use TinyBlocks\DockerContainer\Internal\Containers\HostEnvironment;
-use TinyBlocks\DockerContainer\Ports as ContainerPorts;
 
 final readonly class Address implements ContainerAddress
 {
-    private function __construct(private IP $ip, private ContainerPorts $ports, private Hostname $hostname)
+    private function __construct(private IP $ip, private Ports $ports, private Hostname $hostname)
     {
     }
 
@@ -24,7 +23,7 @@ final readonly class Address implements ContainerAddress
         return $this->ip->value;
     }
 
-    public function getPorts(): ContainerPorts
+    public function getPorts(): Ports
     {
         return $this->ports;
     }

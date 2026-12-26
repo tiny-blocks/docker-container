@@ -15,7 +15,9 @@ final class ClientMock implements DockerClient
     private const array UNANSWERED = [
         'docker cp'                       => ['', true],
         'docker ps'                       => ['', false],
+        'docker run'                      => ['', true],
         'docker exec'                     => ['', true],
+        'docker logs'                     => ['', true],
         'docker stop'                     => ['', true],
         'docker start'                    => ['', true],
         'docker create'                   => ['', true],
@@ -33,6 +35,8 @@ final class ClientMock implements DockerClient
         'docker start'                    => [],
         'docker stop'                     => [],
         'docker exec'                     => [],
+        'docker logs'                     => [],
+        'docker run'                      => [],
         'docker cp'                       => [],
         'docker ps'                       => [],
         ''                                => []
@@ -90,6 +94,11 @@ final class ClientMock implements DockerClient
         $this->responses['docker ps'][] = [$output, !empty($output)];
     }
 
+    public function withDockerLogsResponse(string $output, bool $isSuccessful = true): void
+    {
+        $this->responses['docker logs'][] = [$output, $isSuccessful];
+    }
+
     public function withDockerStopResponse(string $output, bool $isSuccessful = true): void
     {
         $this->responses['docker stop'][] = [$output, $isSuccessful];
@@ -130,6 +139,11 @@ final class ClientMock implements DockerClient
         $this->responses['docker inspect'][] = [json_encode([$inspectResult]), !empty($inspectResult)];
     }
 
+    public function withDockerReaperException(Throwable $exception): void
+    {
+        $this->responses['docker run'][] = $exception;
+    }
+
     public function withDockerExecuteException(Throwable $exception): void
     {
         $this->responses['docker exec'][] = $exception;
@@ -143,6 +157,16 @@ final class ClientMock implements DockerClient
     public function withDockerAttachedStartResponse(string $output, bool $isSuccessful = true): void
     {
         $this->responses['docker start --attach'][] = [$output, $isSuccessful];
+    }
+
+    public function withFailedDockerInspectResponse(string $output): void
+    {
+        $this->responses['docker inspect'][] = [$output, false];
+    }
+
+    public function withMissingDockerLookupResponse(): void
+    {
+        $this->responses['docker inspect --type container'][] = ['', false];
     }
 
     public function withDockerAttachedStartException(Throwable $exception): void

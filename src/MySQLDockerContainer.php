@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer;
 
 use Throwable;
+use TinyBlocks\DockerContainer\Exceptions\ContainerNotReusable;
+use TinyBlocks\DockerContainer\Exceptions\ContainerStoppedUnexpectedly;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\Exceptions\ImageNameEmpty;
@@ -57,13 +59,15 @@ final readonly class MySQLDockerContainer
      * either was configured. A container that never accepts connections, or whose setup fails, is removed.</p>
      *
      * @param array<int, string> $commands The arguments passed to the MySQL server on startup.
-     * @return MySQLContainerStarted&DisposableContainer The started container, owned by this process and ready for
-     *                                                   connections.
+     * @return DisposableContainer&InspectableContainer&MySQLContainerStarted The started container, owned by this
+     *                                                                        process and ready for connections.
+     * @throws ContainerStoppedUnexpectedly If the container stops before MySQL accepts connections.
      * @throws DockerCommandExecutionFailed If a Docker command fails, or MySQL rejects the database setup.
      * @throws ContainerWaitTimeout If MySQL does not accept connections within the readiness timeout.
      */
-    public function run(array $commands = []): MySQLContainerStarted&DisposableContainer
-    {
+    public function run(
+        array $commands = []
+    ): DisposableContainer&InspectableContainer&MySQLContainerStarted {
         $containerStarted = $this->container->run(commands: $this->startup->commandsFor(commands: $commands));
 
         try {
@@ -154,12 +158,16 @@ final readonly class MySQLDockerContainer
      * started is handed over only once it is ready. The setup statements are idempotent.</p>
      *
      * @param array<int, string> $commands The arguments passed to a new MySQL server on startup.
-     * @return MySQLContainerStarted&SharedContainer The existing or newly started container, ready for connections.
+     * @return InspectableContainer&MySQLContainerStarted&SharedContainer The existing or newly started container,
+     *                                                                    ready for connections.
+     * @throws ContainerNotReusable If a container with the same name exists but is stopped or paused.
+     * @throws ContainerStoppedUnexpectedly If the container stops before MySQL accepts connections.
      * @throws DockerCommandExecutionFailed If a Docker command fails, or MySQL rejects the database setup.
      * @throws ContainerWaitTimeout If MySQL does not accept connections within the readiness timeout.
      */
-    public function runIfNotExists(array $commands = []): MySQLContainerStarted&SharedContainer
-    {
+    public function runIfNotExists(
+        array $commands = []
+    ): InspectableContainer&MySQLContainerStarted&SharedContainer {
         $containerStarted = $this->container->runIfNotExists(
             commands: $this->startup->commandsFor(commands: $commands)
         );
@@ -268,6 +276,21 @@ final readonly class MySQLDockerContainer
     public function withoutAutoRemove(): MySQLDockerContainer
     {
         return clone($this, ['container' => $this->container->withoutAutoRemove()]);
+    }
+
+    /**
+     * Returns a copy of the MySQLDockerContainer with the timeout of its plain Docker commands replaced.
+     *
+     * <p>The timeout bounds each file copied into the container, each command run inside it with
+     * <code>executeAfterStarted()</code>, and every other Docker command that has no timeout of its own. Until it is
+     * set, the default timeout of the client applies, 60 seconds for the local docker executable.</p>
+     *
+     * @param Duration $timeout The longest time each command may take.
+     * @return MySQLDockerContainer The copy with the new command timeout.
+     */
+    public function withCommandTimeout(Duration $timeout): MySQLDockerContainer
+    {
+        return clone($this, ['container' => $this->container->withCommandTimeout(timeout: $timeout)]);
     }
 
     /**

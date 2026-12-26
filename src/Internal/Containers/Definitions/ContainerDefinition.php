@@ -18,6 +18,7 @@ final readonly class ContainerDefinition
 
     private function __construct(
         public Name $name,
+        public ContainerUser $user,
         public Image $image,
         public Collection $networks,
         public Collection $entrypoint,
@@ -35,6 +36,7 @@ final readonly class ContainerDefinition
     {
         return new ContainerDefinition(
             name: Name::generated(),
+            user: ContainerUser::ROOT,
             image: Image::from(image: $image),
             networks: Collection::createFromEmpty(),
             entrypoint: Collection::createFromEmpty(),
@@ -74,6 +76,11 @@ final readonly class ContainerDefinition
     public function startAttempts(): int
     {
         return $this->networks->isEmpty() ? self::SINGLE_START_ATTEMPT : self::START_ATTEMPTS_ON_A_NETWORK;
+    }
+
+    public function withImageUser(): ContainerDefinition
+    {
+        return clone($this, ['user' => ContainerUser::IMAGE]);
     }
 
     public function withEntrypoint(string $executable): ContainerDefinition

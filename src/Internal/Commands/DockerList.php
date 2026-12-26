@@ -31,7 +31,9 @@ final readonly class DockerList implements DockerCommand
             '--filter',
             sprintf($template, $this->name->value),
             '--filter',
-            $this->run->filter()
+            $this->run->filter(),
+            '--filter',
+            'status=created'
         ];
     }
 }

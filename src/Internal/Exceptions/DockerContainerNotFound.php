@@ -11,7 +11,7 @@ final class DockerContainerNotFound extends RuntimeException
 {
     public function __construct(Name $name)
     {
-        $template = 'Docker container with name <%s> was not found.';
+        $template = 'Docker container with name <%s> was not found. It may have stopped at startup.';
 
         parent::__construct(message: sprintf($template, $name->value));
     }

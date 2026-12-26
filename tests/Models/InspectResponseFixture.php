@@ -15,9 +15,11 @@ final class InspectResponseFixture
         string $status = 'running',
         string $hostname = 'alpine',
         string $ipAddress = '172.22.0.2',
+        bool $autoRemove = false,
         array $environment = [],
         string $networkName = 'bridge',
         array $exposedPorts = [],
+        string $healthStatus = '',
         array $hostPortBindings = []
     ): array {
         return [
@@ -25,7 +27,13 @@ final class InspectResponseFixture
             'Name'            => sprintf('/%s', $hostname),
             'State'           => [
                 'Status'  => $status,
+                'Health'  => [
+                    'Status' => $healthStatus
+                ],
                 'Running' => $status === 'running'
+            ],
+            'HostConfig'      => [
+                'AutoRemove' => $autoRemove
             ],
             'Config'          => [
                 'Hostname'     => $hostname,

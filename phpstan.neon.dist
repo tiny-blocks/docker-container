@@ -13,6 +13,9 @@ parameters:
         # Internal collaborators take raw config arrays at the boundary, where PHPDoc is prohibited.
         - identifier: missingType.iterableValue
           paths:
+              - src/Internal/Client/CommandText.php
+              - src/Internal/Containers/Address/PublishedPort.php
+              - src/Internal/Containers/Address/PublishedPorts.php
               - src/Internal/Containers/ContainerLauncher.php
               - src/Internal/Containers/ContainerSharing.php
               - src/Internal/Containers/ContainerStartup.php
@@ -31,6 +34,7 @@ parameters:
               - src/Internal/Containers/Drivers/Flyway/FlywaySource.php
               - src/Internal/Containers/Drivers/MySQL/MySQLCommands.php
               - src/Internal/Containers/Environment/EnvironmentVariables.php
+              - src/Waits/Conditions/CommandSuccessful.php
         # Internal command builders return argument lists assembled from collection mixed values.
         - identifier: return.type
           paths:
@@ -45,6 +49,7 @@ parameters:
               - src/Internal/Containers/ContainerWaits.php
               - src/Internal/Containers/OwnedContainers.php
               - src/Internal/Containers/Address/Ports.php
+              - src/Internal/Containers/Address/PublishedPorts.php
               - src/Internal/Containers/Definitions/ContainerDefinition.php
         # docker inspect json_decode and sprintf feed mixed values across the system boundary.
         - identifier: argument.type
@@ -63,9 +68,20 @@ parameters:
         # docker inspect json_decode produces mixed offsets read in ContainerInspection.
         - identifier: offsetAccess.nonOffsetAccessible
           path: src/Internal/Containers/ContainerInspection.php
-        # docker inspect json_decode yields a mixed port binding cast to int at the boundary.
+        # docker inspect json_decode yields a mixed port binding read and cast to int at the boundary.
+        - identifier: argument.type
+          path: src/Internal/Containers/Address/PublishedPort.php
         - identifier: cast.int
-          path: src/Internal/Containers/Address/Ports.php
+          path: src/Internal/Containers/Address/PublishedPort.php
+        # CommandText renders the raw argument list of a command, where PHPDoc is prohibited.
+        - identifier: argument.type
+          path: src/Internal/Client/CommandText.php
+        # CommandSuccessful passes on the command its documented factory receives, where PHPDoc is prohibited.
+        - identifier: argument.type
+          path: src/Waits/Conditions/CommandSuccessful.php
+        # proc_open takes a redirected descriptor, whose integer target the stub of phpstan leaves out.
+        - identifier: argument.type
+          path: src/Internal/Client/ProcessStream.php
         # docker inspect json_decode yields a mixed value iterated at the boundary.
         - identifier: foreach.nonIterable
           path: src/Internal/Containers/ContainerInspection.php
@@ -81,7 +97,12 @@ parameters:
               - tests/Integration/MySQLRepository.php
               - tests/Models/InspectResponseFixture.php
               - tests/Unit/ClientMock.php
+              - tests/Unit/DockerExecutable.php
+              - tests/Unit/GenericDockerContainerTest.php
               - tests/Unit/HostMock.php
+              - tests/Unit/MySQLDockerContainerTest.php
+              - tests/Unit/SocketMock.php
+              - tests/Unit/Waits/ContainerWaitForConditionTest.php
         # ClientMock and fixtures hand mixed values to typed sinks and assertions in tests.
         - identifier: argument.type
           paths:
@@ -101,7 +122,18 @@ parameters:
           path: tests/Unit/ClientMock.php
         # Tests index into the untyped argument lists the ClientMock records.
         - identifier: offsetAccess.nonOffsetAccessible
-          path: tests/Unit/FlywayDockerContainerTest.php
+          paths:
+              - tests/Unit/FlywayDockerContainerTest.php
+              - tests/Unit/MySQLDockerContainerTest.php
+        # SocketMock queues untyped connections and hands the streams it opens to the native functions it replaces.
+        - identifier: argument.type
+          paths:
+              - tests/Unit/Internal/Waits/Overrides/socket.php
+              - tests/Unit/SocketMock.php
+        - identifier: assign.propertyType
+          path: tests/Unit/SocketMock.php
+        - identifier: offsetAccess.nonArray
+          path: tests/Unit/SocketMock.php
         # HostMock records shutdown callbacks in an untyped list it then invokes.
         - identifier: callable.nonCallable
           path: tests/Unit/HostMock.php

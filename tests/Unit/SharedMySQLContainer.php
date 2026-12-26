@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Test\Unit;
 
 use Test\Models\InspectResponseFixture;
+use TinyBlocks\DockerContainer\InspectableContainer;
 use TinyBlocks\DockerContainer\MySQL\MySQLContainerStarted;
 use TinyBlocks\DockerContainer\MySQLDockerContainer;
 use TinyBlocks\DockerContainer\SharedContainer;
@@ -19,7 +20,7 @@ final class SharedMySQLContainer
         ClientMock $client,
         string $database,
         string $hostname
-    ): MySQLContainerStarted&SharedContainer {
+    ): InspectableContainer&MySQLContainerStarted&SharedContainer {
         $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $client)
             ->withName(name: $hostname)
             ->withDatabase(database: $database)

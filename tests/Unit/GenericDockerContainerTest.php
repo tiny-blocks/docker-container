@@ -5,15 +5,20 @@ declare(strict_types=1);
 namespace Test\Unit;
 
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Test\Models\InspectResponseFixture;
 use TinyBlocks\DockerContainer\Exceptions\ContainerExitUnsuccessful;
+use TinyBlocks\DockerContainer\Exceptions\ContainerNotReusable;
+use TinyBlocks\DockerContainer\Exceptions\ContainerStoppedUnexpectedly;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\GenericDockerContainer;
 use TinyBlocks\DockerContainer\Internal\Exceptions\DockerContainerNotFound;
 use TinyBlocks\DockerContainer\Waits\Conditions\ContainerReady;
+use TinyBlocks\DockerContainer\Waits\Conditions\LogMessageWritten;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitAfterStarted;
+use TinyBlocks\DockerContainer\Waits\ContainerWaitForCondition;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitForDependency;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitForTime;
 use TinyBlocks\Time\Duration;
@@ -34,6 +39,28 @@ final class GenericDockerContainerTest extends TestCase
     {
         HostMock::reset();
         ClockMock::release();
+        DockerExecutable::restore();
+    }
+
+    public function testGetLogsThenReturnsWhatTheContainerWrote(): void
+    {
+        /** @Given the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @And the container is started */
+        $started = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)->run();
+
+        /** @And the container wrote a line */
+        $this->client->withDockerLogsResponse(output: "listening\n");
+
+        /** @When the logs are read */
+        $logs = $started->getLogs();
+
+        /** @Then they should carry that line */
+        self::assertSame("listening\n", $logs);
     }
 
     public function testRunWhenNoNameIsGivenThenANameIsGenerated(): void
@@ -66,6 +93,28 @@ final class GenericDockerContainerTest extends TestCase
 
         /** @When creating a container with an empty image name */
         GenericDockerContainer::from(image: '');
+    }
+
+    #[DataProvider('statusesDataProvider')]
+    public function testIsRunningThenFollowsTheStatusDockerReports(string $status, bool $isRunning): void
+    {
+        /** @Given the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @And the container is started */
+        $started = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)->run();
+
+        /** @And Docker reports the given status */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build(status: $status));
+
+        /** @When the container is asked whether it runs */
+        $answer = $started->isRunning();
+
+        /** @Then the answer should follow the status */
+        self::assertSame($isRunning, $answer);
     }
 
     public function testRemoveWhenCalledTwiceThenNoFailureIsRaised(): void
@@ -150,6 +199,27 @@ final class GenericDockerContainerTest extends TestCase
         self::assertEmpty($started->getAddress()->getPorts()->hostPorts());
     }
 
+    public function testIsHealthyWhenContainerIsGoneThenAnswersFalse(): void
+    {
+        /** @Given the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @And the container is started */
+        $started = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)->run();
+
+        /** @And Docker no longer knows it */
+        $this->client->withFailedDockerInspectResponse(output: 'error: no such object: 6acae5967be0');
+
+        /** @When the container is asked whether it is healthy */
+        $isHealthy = $started->isHealthy();
+
+        /** @Then the answer should be false */
+        self::assertFalse($isHealthy);
+    }
+
     public function testRunThenCreateCommandCarriesTheLabelOfThisRun(): void
     {
         /** @Given a container */
@@ -171,6 +241,42 @@ final class GenericDockerContainerTest extends TestCase
             sprintf($template, gethostname(), getmypid()),
             $this->client->getExecutedCommandLines()[0]
         );
+    }
+
+    public function testRunWhenNoUserIsChosenThenContainerRunsAsRoot(): void
+    {
+        /** @Given the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @When the container is started */
+        GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)->run();
+
+        /** @Then the create command should name root */
+        self::assertStringStartsWith('docker create --user root --name', $this->client->getExecutedCommandLines()[0]);
+    }
+
+    public function testIsHealthyWhenHealthCheckPassesThenAnswersTrue(): void
+    {
+        /** @Given the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @And the container is started */
+        $started = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)->run();
+
+        /** @And Docker reports it healthy */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build(healthStatus: 'healthy'));
+
+        /** @When the container is asked whether it is healthy */
+        $isHealthy = $started->isHealthy();
+
+        /** @Then the answer should be true */
+        self::assertTrue($isHealthy);
     }
 
     public function testRunWhenCommandsAreGivenThenContainerIsStarted(): void
@@ -477,6 +583,25 @@ final class GenericDockerContainerTest extends TestCase
         self::assertSame('', $missingValue);
     }
 
+    public function testRunWhenImageUserIsKeptThenCreateCommandNamesNoUser(): void
+    {
+        /** @Given a container that keeps the user of its image */
+        $container = GenericDockerContainer::from(image: 'elasticsearch:9.0.0', client: $this->client)
+            ->withImageUser();
+
+        /** @And the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @When the container is started */
+        $container->run();
+
+        /** @Then the create command should leave the user to the image */
+        self::assertStringStartsWith('docker create --name', $this->client->getExecutedCommandLines()[0]);
+    }
+
     public function testRunWhenInsideDockerThenHostIsConnectedToTheNetwork(): void
     {
         /** @Given the code runs inside Docker */
@@ -659,6 +784,29 @@ final class GenericDockerContainerTest extends TestCase
 
         /** @When the container is started */
         $container->run();
+    }
+
+    public function testRunWhenReaperCannotStartThenTheContainerStillStarts(): void
+    {
+        /** @Given the code runs inside Docker */
+        HostMock::insideDocker();
+
+        /** @And the reaper cannot be started in time */
+        $this->client->withDockerReaperException(
+            exception: DockerCommandExecutionFailed::from(reason: 'exceeded the timeout', command: 'docker run')
+        );
+
+        /** @And the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @When the container is started */
+        $started = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)->run();
+
+        /** @Then the container should be handed over */
+        self::assertSame(InspectResponseFixture::shortContainerId(), $started->getId());
     }
 
     public function testRunWhenCommandsAreGivenThenCreateCommandEndsWithThem(): void
@@ -1279,7 +1427,7 @@ final class GenericDockerContainerTest extends TestCase
 
         /** @Then the underlying container should be stopped with that grace period */
         self::assertContains(
-            sprintf('docker stop --time 30 %s', InspectResponseFixture::shortContainerId()),
+            sprintf('docker stop -t 30 %s', InspectResponseFixture::shortContainerId()),
             $this->client->getExecutedCommandLines()
         );
     }
@@ -1364,6 +1512,28 @@ final class GenericDockerContainerTest extends TestCase
         self::assertSame('command output', $execution->getOutput());
     }
 
+    public function testGetLogsWhenContainerIsGoneThenDockerCommandExecutionFailed(): void
+    {
+        /** @Given the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @And the container is started */
+        $started = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)->run();
+
+        /** @And Docker no longer knows it */
+        $this->client->withDockerLogsResponse(output: 'No such container', isSuccessful: false);
+
+        /** @Then an exception naming the command should be thrown */
+        $this->expectException(DockerCommandExecutionFailed::class);
+        $this->expectExceptionMessage("<'docker' 'logs' '6acae5967be0'>");
+
+        /** @When the logs are read */
+        $started->getLogs();
+    }
+
     public function testGetPortForConnectionWhenInsideDockerThenReturnsExposedPort(): void
     {
         /** @Given the code runs inside Docker */
@@ -1444,6 +1614,57 @@ final class GenericDockerContainerTest extends TestCase
         self::assertSame('existing', $started->getName());
         self::assertSame(InspectResponseFixture::shortContainerId(), $started->getId());
         self::assertSame('true', $started->getEnvironmentVariables()->getValueBy(key: 'EXISTING'));
+    }
+
+    public function testConnectionPortOfWhenInsideDockerThenReturnsTheContainerPort(): void
+    {
+        /** @Given the code runs inside Docker */
+        HostMock::insideDocker();
+
+        /** @And the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries a mapped port */
+        $this->client->withDockerInspectResponse(
+            inspectResult: InspectResponseFixture::build(hostPortBindings: ['5672/tcp' => [['HostPort' => '40002']]])
+        );
+
+        /** @And the container is started */
+        $started = GenericDockerContainer::from(image: 'rabbitmq:4', client: $this->client)->run();
+
+        /** @When the port to connect to is asked for */
+        $port = $started->getMappedPorts()->connectionPortOf(portOnContainer: 5672);
+
+        /** @Then it should be the port of the container */
+        self::assertSame(5672, $port);
+    }
+
+    public function testHostPortsWhenAPortIsBoundOnBothIpVersionsThenItIsListedOnce(): void
+    {
+        /** @Given the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And one port is bound on IPv4 and IPv6, before another port */
+        $this->client->withDockerInspectResponse(
+            inspectResult: InspectResponseFixture::build(
+                hostPortBindings: [
+                    '80/tcp'  => [
+                        ['HostIp' => '0.0.0.0', 'HostPort' => '49153'],
+                        ['HostIp' => '::', 'HostPort' => '49153']
+                    ],
+                    '443/tcp' => [['HostIp' => '0.0.0.0', 'HostPort' => '49154']]
+                ]
+            )
+        );
+
+        /** @And the container is started */
+        $started = GenericDockerContainer::from(image: 'nginx:latest', client: $this->client)->run();
+
+        /** @When the ports on the host are listed */
+        $ports = $started->getAddress()->getPorts()->hostPorts();
+
+        /** @Then each port should be listed once */
+        self::assertSame([49153, 49154], $ports);
     }
 
     public function testRunIfNotExistsThenLookupCommandTargetsTheExactContainerName(): void
@@ -1547,6 +1768,23 @@ final class GenericDockerContainerTest extends TestCase
         /** @Then the failure message should render each argument shell-escaped */
         $this->expectException(DockerCommandExecutionFailed::class);
         $this->expectExceptionMessageMatches("/'docker' 'create'/");
+
+        /** @When the container is started */
+        $container->run();
+    }
+
+    public function testRunWhenCreationFailsThenTheFailureCarriesNoEnvironmentValue(): void
+    {
+        /** @Given a container that receives a token */
+        $container = GenericDockerContainer::from(image: 'app:latest', client: $this->client)
+            ->withEnvironmentVariable(key: 'API_TOKEN', value: "hunter2\nsecond=line");
+
+        /** @And the Docker daemon fails to create it */
+        $this->client->withDockerCreateResponse(output: 'no space left on device', isSuccessful: false);
+
+        /** @Then the failure should name the variable and mask its value */
+        $this->expectException(DockerCommandExecutionFailed::class);
+        $this->expectExceptionMessage("'--env' 'API_TOKEN=***' 'app:latest'>");
 
         /** @When the container is started */
         $container->run();
@@ -1673,6 +1911,31 @@ final class GenericDockerContainerTest extends TestCase
         self::assertSame('mydb', $started->getEnvironmentVariables()->getValueBy(key: 'DB_NAME'));
     }
 
+    public function testWithCommandTimeoutWhenGivenTwiceThenTheLastOneBoundsTheLogs(): void
+    {
+        /** @Given a container whose command timeout was replaced */
+        $container = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)
+            ->withCommandTimeout(timeout: Duration::fromSeconds(seconds: 10))
+            ->withCommandTimeout(timeout: Duration::fromSeconds(seconds: 600));
+
+        /** @And the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @And the logs carry a message */
+        $this->client->withDockerLogsResponse(output: 'listening');
+
+        /** @When the logs of the started container are read */
+        $logs = $container->run()->getLogs();
+
+        /** @Then they should have been read within the last timeout */
+        self::assertSame('listening', $logs);
+        self::assertSame(600, array_last($this->client->getRequestedTimeouts()));
+        self::assertStringStartsWith('docker logs', array_last($this->client->getExecutedCommandLines()));
+    }
+
     public function testRunWhenWaitAfterStartedFailsThenTheStartedContainerIsRemoved(): void
     {
         /** @Given a wait strategy that fails once the container has started */
@@ -1727,6 +1990,41 @@ final class GenericDockerContainerTest extends TestCase
         /** @Then the container should have waited one second after starting */
         self::assertSame('wait-after', $started->getName());
         self::assertSame(1.0, ClockMock::elapsedInSeconds());
+    }
+
+    public function testRunWhenCreateFailsThenOnlyItsNeverStartedContainersAreRemoved(): void
+    {
+        /** @Given a container */
+        $container = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)
+            ->withName(name: 'half-created');
+
+        /** @And the Docker daemon gives up on the creation after registering the container */
+        $this->client->withDockerCreateResponse(output: 'context deadline exceeded', isSuccessful: false);
+
+        /** @And two containers of this run carry that name */
+        $this->client->withDockerListResponse(output: "aaaaaaaaaaaa\nbbbbbbbbbbbb\n");
+
+        try {
+            /** @When the container is started */
+            $container->run();
+        } catch (DockerCommandExecutionFailed) {
+            /** @Then the containers of this run with that name that never started should be listed and removed */
+            $template = 'docker ps --all --quiet --filter name=^half-created$ --filter label=%s=%s-%d --filter %s';
+            self::assertSame(
+                [
+                    sprintf(
+                        $template,
+                        'tiny-blocks.docker-container.run',
+                        gethostname(),
+                        getmypid(),
+                        'status=created'
+                    ),
+                    'docker rm --force --volumes aaaaaaaaaaaa',
+                    'docker rm --force --volumes bbbbbbbbbbbb'
+                ],
+                array_slice($this->client->getExecutedCommandLines(), 1)
+            );
+        }
     }
 
     public function testRunWhenStartCommandCannotRunThenTheLeftoverContainerIsRemoved(): void
@@ -1908,6 +2206,36 @@ final class GenericDockerContainerTest extends TestCase
         self::assertSame('two-waits-after', $started->getName());
     }
 
+    public function testWithCommandTimeoutWhenContainerStopsThenItsLogsAreStillCarried(): void
+    {
+        /** @Given a container with a command timeout that waits for a message */
+        $container = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)
+            ->withCommandTimeout(timeout: Duration::fromSeconds(seconds: 600))
+            ->withWaitAfterStarted(
+                wait: ContainerWaitForCondition::untilSatisfied(
+                    condition: LogMessageWritten::containing(message: 'ready')
+                )
+            );
+
+        /** @And the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the container runs at first and then stops */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build(status: 'exited'));
+
+        /** @And its logs tell why */
+        $this->client->withDockerLogsResponse(output: 'booting');
+        $this->client->withDockerLogsResponse(output: 'missing setting');
+
+        /** @Then the failure should carry the last log lines */
+        $this->expectException(ContainerStoppedUnexpectedly::class);
+        $this->expectExceptionMessage('Last log lines: <missing setting>.');
+
+        /** @When the container is started */
+        $container->run();
+    }
+
     public function testGetHostForConnectionWhenOutsideDockerThenReturnsLoopbackAddress(): void
     {
         /** @Given the code runs on the host, outside Docker */
@@ -1936,33 +2264,26 @@ final class GenericDockerContainerTest extends TestCase
         self::assertSame('127.0.0.1', $host);
     }
 
-    public function testRunWhenCreateFailsThenContainersOfThisRunWithThatNameAreRemoved(): void
+    public function testRunWhenCommandTimeoutIsGivenThenCopiesAndCommandsAreBoundedByIt(): void
     {
-        /** @Given a container */
+        /** @Given a container with a file to copy and a command timeout of ten minutes */
         $container = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)
-            ->withName(name: 'half-created');
+            ->copyToContainer(pathOnHost: '/host/dump.sql', pathOnContainer: '/dump.sql')
+            ->withCommandTimeout(timeout: Duration::fromSeconds(seconds: 600));
 
-        /** @And the Docker daemon gives up on the creation after registering the container */
-        $this->client->withDockerCreateResponse(output: 'context deadline exceeded', isSuccessful: false);
+        /** @And the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
 
-        /** @And two containers of this run carry that name */
-        $this->client->withDockerListResponse(output: "aaaaaaaaaaaa\nbbbbbbbbbbbb\n");
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
 
-        try {
-            /** @When the container is started */
-            $container->run();
-        } catch (DockerCommandExecutionFailed) {
-            /** @Then the containers of this run with that name should be listed and removed */
-            $template = 'docker ps --all --quiet --filter name=^half-created$ --filter label=%s=%s-%d';
-            self::assertSame(
-                [
-                    sprintf($template, 'tiny-blocks.docker-container.run', gethostname(), getmypid()),
-                    'docker rm --force --volumes aaaaaaaaaaaa',
-                    'docker rm --force --volumes bbbbbbbbbbbb'
-                ],
-                array_slice($this->client->getExecutedCommandLines(), 1)
-            );
-        }
+        /** @When the container is started and runs a command */
+        $container->run()->executeAfterStarted(commands: ['import', '/dump.sql']);
+
+        /** @Then the creation should keep its own timeout, and every other command should carry the given one */
+        self::assertSame([300, 600, 600, 600, 600], $this->client->getRequestedTimeouts());
+        self::assertStringStartsWith('docker cp', $this->client->getExecutedCommandLines()[1]);
+        self::assertStringEndsWith('import /dump.sql', $this->client->getExecutedCommandLines()[4]);
     }
 
     public function testRunWhenNetworkVanishesBeforeStartThenTheContainerIsStartedAgain(): void
@@ -2048,23 +2369,27 @@ final class GenericDockerContainerTest extends TestCase
         self::assertSame('conn-host', $host);
     }
 
-    public function testRunIfNotExistsWhenExistingContainerIsStoppedThenItIsReusedAsItIs(): void
+    public function testGetLogsWhenDockerHangsThenTheCommandTimeoutOfTheContainerApplies(): void
     {
-        /** @Given a container that exists but has exited */
-        $container = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)
-            ->withName(name: 'stopped');
+        /** @Given a docker executable that starts a container but hangs on its logs */
+        $template = 'case "$1" in create) echo %s;; inspect) echo \'%s\';; logs) exec sleep 5;; esac';
+        DockerExecutable::replaceWith(script: sprintf(
+            $template,
+            InspectResponseFixture::containerId(),
+            json_encode([InspectResponseFixture::build()])
+        ));
 
-        /** @And the lookup finds the container exited */
-        $this->client->withDockerLookupResponse(
-            inspectResult: InspectResponseFixture::build(status: 'exited', hostname: 'stopped')
-        );
+        /** @And a container started with a command timeout of one second */
+        $started = GenericDockerContainer::from(image: 'alpine:latest')
+            ->withCommandTimeout(timeout: Duration::fromSeconds(seconds: 1))
+            ->run();
 
-        /** @When the container is asked for */
-        $started = $container->runIfNotExists();
+        /** @Then the failure should carry that timeout */
+        $this->expectException(DockerCommandExecutionFailed::class);
+        $this->expectExceptionMessage('exceeded the timeout of 1 seconds.');
 
-        /** @Then the container should be handed over at once, without waiting for it to run */
-        self::assertTrue($started->wasReused());
-        self::assertSame(0.0, ClockMock::elapsedInSeconds());
+        /** @When the logs are read */
+        $started->getLogs();
     }
 
     public function testRunContainerWhenContainerIdIsExactlyMinimumLengthThenIdIsAccepted(): void
@@ -2221,6 +2546,24 @@ final class GenericDockerContainerTest extends TestCase
         self::assertSame([300, 55], $this->client->getRequestedTimeouts());
     }
 
+    public function testRunIfNotExistsWhenExistingContainerRestartsThenItIsReusedOnceItRuns(): void
+    {
+        /** @Given a container */
+        $container = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)
+            ->withName(name: 'restarting');
+
+        /** @And the lookup finds one with that name restarting, then running */
+        $this->client->withDockerLookupResponse(inspectResult: InspectResponseFixture::build(status: 'restarting'));
+        $this->client->withDockerLookupResponse(inspectResult: InspectResponseFixture::build());
+        $this->client->withDockerLookupResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @When the container is asked for */
+        $started = $container->runIfNotExists();
+
+        /** @Then the running container should be reused */
+        self::assertTrue($started->wasReused());
+    }
+
     public function testRunIfNotExistsWhenWaitAfterStartedFailsThenTheSharedContainerIsKept(): void
     {
         /** @Given a wait strategy that fails once the container has started */
@@ -2328,6 +2671,56 @@ final class GenericDockerContainerTest extends TestCase
         self::assertSame('wait-test', $started->getName());
     }
 
+    #[DataProvider('unusableStatusesDataProvider')]
+    public function testRunIfNotExistsWhenExistingContainerDoesNotRunThenContainerNotReusable(string $status): void
+    {
+        /** @Given a container */
+        $container = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)
+            ->withName(name: 'stopped');
+
+        /** @And the lookup finds one with that name that does not run and that Docker keeps */
+        $this->client->withDockerLookupResponse(
+            inspectResult: InspectResponseFixture::build(status: $status, hostname: 'stopped')
+        );
+
+        /** @Then an exception naming the container and its status should be thrown */
+        $this->expectException(ContainerNotReusable::class);
+        $this->expectExceptionMessage(
+            sprintf('Container <stopped> exists but is <%s>, so it cannot be reused.', $status)
+        );
+
+        /** @When the container is asked for */
+        $container->runIfNotExists();
+    }
+
+    #[DataProvider('vanishingStatesDataProvider')]
+    public function testRunIfNotExistsWhenExistingContainerIsBeingRemovedThenANewOneIsStarted(
+        string $status,
+        bool $autoRemove
+    ): void {
+        /** @Given a container */
+        $container = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)
+            ->withName(name: 'vanishing');
+
+        /** @And the first two lookups find one with that name that Docker is about to remove */
+        $inspectResult = InspectResponseFixture::build(status: $status, autoRemove: $autoRemove);
+        $this->client->withDockerLookupResponse(inspectResult: $inspectResult);
+        $this->client->withDockerLookupResponse(inspectResult: $inspectResult);
+
+        /** @And the Docker daemon creates a new container once the name is free */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @When the container is asked for */
+        $started = $container->runIfNotExists();
+
+        /** @Then a new container should be started once the old one is gone */
+        self::assertFalse($started->wasReused());
+        self::assertSame(0.25, ClockMock::elapsedInSeconds());
+    }
+
     public function testRemoveWhenContainerIsRunningThenContainerIsRemovedAndNetworksArePruned(): void
     {
         /** @Given a running container */
@@ -2368,6 +2761,9 @@ final class GenericDockerContainerTest extends TestCase
         /** @Given a container that does not exist when it is looked up */
         $container = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)
             ->withName(name: 'raced');
+
+        /** @And the first lookup finds nothing */
+        $this->client->withMissingDockerLookupResponse();
 
         /** @And another process creates a container with the same name first, so the creation conflicts */
         $this->client->withDockerCreateResponse(
@@ -2524,9 +2920,44 @@ final class GenericDockerContainerTest extends TestCase
         /** @Then the stop command arguments should carry the timeout as a string */
         $stopArguments = $this->client->getExecutedArguments()[3];
         self::assertSame(
-            ['docker', 'stop', '--time', '45', InspectResponseFixture::shortContainerId()],
+            ['docker', 'stop', '-t', '45', InspectResponseFixture::shortContainerId()],
             $stopArguments
         );
+    }
+
+    public function testGetMappedPortsWhenSeveralPortsAreMappedThenEachIsFoundByItsContainerPort(): void
+    {
+        /** @Given the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And two ports are mapped, one of them to different ports on IPv6 and IPv4 */
+        $this->client->withDockerInspectResponse(
+            inspectResult: InspectResponseFixture::build(
+                exposedPorts: ['15672/tcp' => (object)[], '5672/tcp' => (object)[]],
+                hostPortBindings: [
+                    '15672/tcp' => [['HostIp' => '::', 'HostPort' => '40001']],
+                    '4369/tcp'  => null,
+                    '5672/udp'  => [['HostIp' => '0.0.0.0', 'HostPort' => '40009']],
+                    '5672/tcp'  => [
+                        ['HostIp' => '::', 'HostPort' => '40003'],
+                        ['HostIp' => '0.0.0.0', 'HostPort' => '40002']
+                    ]
+                ]
+            )
+        );
+
+        /** @And the container is started */
+        $started = GenericDockerContainer::from(image: 'rabbitmq:4', client: $this->client)->run();
+
+        /** @When the mapped ports are read */
+        $ports = $started->getMappedPorts();
+
+        /** @Then each port on the host should be found by the port of the container, over IPv4 when there is one */
+        self::assertSame(40001, $ports->hostPortOf(portOnContainer: 15672));
+        self::assertSame(40002, $ports->hostPortOf(portOnContainer: 5672));
+        self::assertNull($ports->hostPortOf(portOnContainer: 4369));
+        self::assertSame(40002, $ports->connectionPortOf(portOnContainer: 5672));
+        self::assertNull($ports->connectionPortOf(portOnContainer: 4369));
     }
 
     public function testRunIfNotExistsWhenInspectionCarriesNoStateThenTheContainerIsReusedAtOnce(): void
@@ -2544,6 +2975,23 @@ final class GenericDockerContainerTest extends TestCase
         $started = $container->runIfNotExists();
 
         /** @Then the container should be reused without waiting */
+        self::assertTrue($started->wasReused());
+        self::assertSame(0.0, ClockMock::elapsedInSeconds());
+    }
+
+    public function testRunIfNotExistsWhenRunningContainerRemovesItselfOnceStoppedThenItIsReused(): void
+    {
+        /** @Given a container */
+        $container = GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)
+            ->withName(name: 'running');
+
+        /** @And the lookup finds one with that name running, which Docker removes once it stops */
+        $this->client->withDockerLookupResponse(inspectResult: InspectResponseFixture::build(autoRemove: true));
+
+        /** @When the container is asked for */
+        $started = $container->runIfNotExists();
+
+        /** @Then the running container should be reused at once */
         self::assertTrue($started->wasReused());
         self::assertSame(0.0, ClockMock::elapsedInSeconds());
     }
@@ -2590,7 +3038,11 @@ final class GenericDockerContainerTest extends TestCase
 
         /** @Then the reaper should wait for the runner, then remove the containers and networks of this run only */
         $template = implode(' ', [
-            'while docker inspect %1$s >/dev/null 2>&1; do sleep 2; done;',
+            'runner=%1$s;',
+            '[ "$(docker inspect --type container --format "{{.State.Running}} {{.Config.Hostname}}" "$runner")"',
+            '= "true $runner" ] || exit 0;',
+            'until failure=$(docker wait "$runner" 2>&1 >/dev/null); do',
+            'case "$failure" in *"o such container"*) break;; esac; sleep 2; done;',
             'docker ps --all --quiet --filter label=tiny-blocks.docker-container.run=%1$s-%2$d',
             '| xargs -r docker rm --force --volumes >/dev/null 2>&1;',
             'docker network prune --force --filter label=tiny-blocks.docker-container.run=%1$s-%2$d >/dev/null 2>&1'
@@ -2616,10 +3068,31 @@ final class GenericDockerContainerTest extends TestCase
 
         /** @Then a timeout exception should be thrown once the default thirty seconds elapse */
         $this->expectException(ContainerWaitTimeout::class);
-        $this->expectExceptionMessage('Container readiness check timed out after <30> seconds.');
+        $this->expectExceptionMessage(
+            'Container <stuck> stayed <created>, so it cannot be reused. Remove it if nothing is starting it.'
+        );
 
         /** @When the container is asked for */
         $container->runIfNotExists();
+    }
+
+    public function testRunIfNotExistsWhenExistingContainerIsNeverStartedThenTheTimeoutIsItsCause(): void
+    {
+        /** @Given a container another process created and never started */
+        for ($index = 0; $index < 200; $index++) {
+            $this->client->withDockerLookupResponse(inspectResult: InspectResponseFixture::build(status: 'created'));
+        }
+
+        try {
+            /** @When the container is asked for */
+            GenericDockerContainer::from(image: 'alpine:latest', client: $this->client)->runIfNotExists();
+        } catch (ContainerWaitTimeout $timeout) {
+            /** @Then the failure should keep the timeout that elapsed */
+            self::assertSame(
+                'Container readiness check timed out after <30> seconds.',
+                $timeout->getPrevious()?->getMessage()
+            );
+        }
     }
 
     public function testRunToCompletionWhenNetworkVanishesBeforeStartThenBothContainersAreRemoved(): void
@@ -2830,5 +3303,33 @@ final class GenericDockerContainerTest extends TestCase
 
         /** @When the container is asked for */
         $container->runIfNotExists();
+    }
+
+    public static function statusesDataProvider(): array
+    {
+        return [
+            'Dead'    => ['status' => 'dead', 'isRunning' => false],
+            'Paused'  => ['status' => 'paused', 'isRunning' => false],
+            'Exited'  => ['status' => 'exited', 'isRunning' => false],
+            'Running' => ['status' => 'running', 'isRunning' => true]
+        ];
+    }
+
+    public static function vanishingStatesDataProvider(): array
+    {
+        return [
+            'Dead and removed once stopped'   => ['status' => 'dead', 'autoRemove' => true],
+            'Exited and removed once stopped' => ['status' => 'exited', 'autoRemove' => true],
+            'Being removed on request'        => ['status' => 'removing', 'autoRemove' => false]
+        ];
+    }
+
+    public static function unusableStatusesDataProvider(): array
+    {
+        return [
+            'Dead'   => ['status' => 'dead'],
+            'Paused' => ['status' => 'paused'],
+            'Exited' => ['status' => 'exited']
+        ];
     }
 }

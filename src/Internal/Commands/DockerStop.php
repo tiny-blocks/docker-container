@@ -28,6 +28,6 @@ final readonly class DockerStop implements DockerCommandWithTimeout
 
     public function toArguments(): array
     {
-        return ['docker', 'stop', '--time', (string)$this->gracePeriod->toSeconds(), $this->id->value];
+        return ['docker', 'stop', '-t', (string)$this->gracePeriod->toSeconds(), $this->id->value];
     }
 }

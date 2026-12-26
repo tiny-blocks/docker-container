@@ -7,35 +7,34 @@ namespace TinyBlocks\DockerContainer\Internal\Containers\Address;
 use TinyBlocks\Collection\Collection;
 use TinyBlocks\Collection\KeyPreservation;
 use TinyBlocks\DockerContainer\Internal\Containers\HostEnvironment;
+use TinyBlocks\DockerContainer\MappedPorts;
 use TinyBlocks\DockerContainer\Ports as ContainerPorts;
 
-final readonly class Ports implements ContainerPorts
+final readonly class Ports implements ContainerPorts, MappedPorts
 {
-    private function __construct(private array $exposedPorts, private array $hostMappedPorts)
+    private function __construct(private array $exposedPorts, private PublishedPorts $publishedPorts)
     {
     }
 
     public static function from(array $exposedPorts, array $portBindings): Ports
     {
-        $isAssigned = static fn(int $port): bool => $port !== 0;
-
         return new Ports(
             exposedPorts: Collection::createFrom(elements: array_keys($exposedPorts))
                 ->map(transformations: static fn(string $port): int => (int)explode('/', $port)[0])
-                ->filter(predicates: $isAssigned)
+                ->filter(predicates: static fn(int $port): bool => $port !== 0)
                 ->toArray(keyPreservation: KeyPreservation::DISCARD),
-            hostMappedPorts: Collection::createFrom(elements: $portBindings)
-                ->filter()
-                ->flatten()
-                ->map(transformations: static fn(array $binding): int => (int)($binding['HostPort'] ?? 0))
-                ->filter(predicates: $isAssigned)
-                ->toArray(keyPreservation: KeyPreservation::DISCARD)
+            publishedPorts: PublishedPorts::fromBindings(portBindings: $portBindings)
         );
     }
 
     public function hostPorts(): array
     {
-        return $this->hostMappedPorts;
+        return $this->publishedPorts->onHost();
+    }
+
+    public function hostPortOf(int $portOnContainer): ?int
+    {
+        return $this->publishedPorts->hostPortOf(portOnContainer: $portOnContainer);
     }
 
     public function exposedPorts(): array
@@ -45,7 +44,14 @@ final readonly class Ports implements ContainerPorts
 
     public function firstHostPort(): ?int
     {
-        return ($this->hostMappedPorts[0] ?? null);
+        return $this->publishedPorts->first()?->portOnHost;
+    }
+
+    public function connectionPortOf(int $portOnContainer): ?int
+    {
+        return HostEnvironment::isInsideDocker()
+            ? $portOnContainer
+            : $this->hostPortOf(portOnContainer: $portOnContainer);
     }
 
     public function firstExposedPort(): ?int

@@ -7,17 +7,19 @@ namespace TinyBlocks\DockerContainer\Internal\Containers\Drivers\MySQL;
 use TinyBlocks\DockerContainer\Address;
 use TinyBlocks\DockerContainer\EnvironmentVariables;
 use TinyBlocks\DockerContainer\ExecutionCompleted;
+use TinyBlocks\DockerContainer\InspectableContainer;
+use TinyBlocks\DockerContainer\MappedPorts;
 use TinyBlocks\DockerContainer\MySQL\MySQLContainerStarted;
 use TinyBlocks\DockerContainer\SharedContainer;
 use TinyBlocks\Time\Duration;
 
-final readonly class MySQLShared implements MySQLContainerStarted, SharedContainer
+final readonly class MySQLShared implements SharedContainer, InspectableContainer, MySQLContainerStarted
 {
-    private function __construct(private SharedContainer $containerStarted)
+    private function __construct(private InspectableContainer&SharedContainer $containerStarted)
     {
     }
 
-    public static function from(SharedContainer $containerStarted): MySQLShared
+    public static function from(InspectableContainer&SharedContainer $containerStarted): MySQLShared
     {
         return new MySQLShared(containerStarted: $containerStarted);
     }
@@ -32,9 +34,24 @@ final readonly class MySQLShared implements MySQLContainerStarted, SharedContain
         return $this->containerStarted->getId();
     }
 
+    public function getLogs(): string
+    {
+        return $this->containerStarted->getLogs();
+    }
+
     public function getName(): string
     {
         return $this->containerStarted->getName();
+    }
+
+    public function isHealthy(): bool
+    {
+        return $this->containerStarted->isHealthy();
+    }
+
+    public function isRunning(): bool
+    {
+        return $this->containerStarted->isRunning();
     }
 
     public function wasReused(): bool
@@ -50,6 +67,11 @@ final readonly class MySQLShared implements MySQLContainerStarted, SharedContain
     public function getJdbcUrl(array $options = self::DEFAULT_JDBC_OPTIONS): string
     {
         return JdbcUrl::from(containerStarted: $this->containerStarted)->toString(options: $options);
+    }
+
+    public function getMappedPorts(): MappedPorts
+    {
+        return $this->containerStarted->getMappedPorts();
     }
 
     public function executeAfterStarted(array $commands): ExecutionCompleted

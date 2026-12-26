@@ -27,11 +27,15 @@ final readonly class DockerReaper implements DockerCommandWithTimeout
     public function toArguments(): array
     {
         $template = implode(' ', [
-            'while docker inspect %s >/dev/null 2>&1; do sleep 2; done;',
-            'docker ps --all --quiet --filter %s | xargs -r docker rm --force --volumes >/dev/null 2>&1;',
-            'docker network prune --force --filter %s >/dev/null 2>&1'
+            'runner=%1$s;',
+            '[ "$(docker inspect --type container --format "{{.State.Running}} {{.Config.Hostname}}" "$runner")"',
+            '= "true $runner" ] || exit 0;',
+            'until failure=$(docker wait "$runner" 2>&1 >/dev/null); do',
+            'case "$failure" in *"o such container"*) break;; esac; sleep 2; done;',
+            'docker ps --all --quiet --filter %2$s | xargs -r docker rm --force --volumes >/dev/null 2>&1;',
+            'docker network prune --force --filter %2$s >/dev/null 2>&1'
         ]);
-        $script = sprintf($template, $this->testRunnerHostname, $this->run->filter(), $this->run->filter());
+        $script = sprintf($template, $this->testRunnerHostname, $this->run->filter());
         $nameTemplate = 'tiny-blocks-reaper-%s';
 
         return [

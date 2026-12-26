@@ -6,11 +6,11 @@ namespace TinyBlocks\DockerContainer\Internal\Client;
 
 use Symfony\Component\Process\Process;
 use Throwable;
-use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
+use TinyBlocks\DockerContainer\DockerCommand;
 
 final readonly class CommandLine
 {
-    public function __construct(private Process $process)
+    public function __construct(private DockerCommand $command, private Process $process)
     {
     }
 
@@ -19,10 +19,11 @@ final readonly class CommandLine
         try {
             $this->process->run();
         } catch (Throwable $exception) {
-            throw DockerCommandExecutionFailed::from(
-                reason: $exception->getMessage(),
-                command: $this->process->getCommandLine()
-            );
+            throw CommandInterruption::from(
+                reason: $exception,
+                command: $this->command,
+                process: $this->process
+            )->toFailure();
         }
 
         return Execution::from(process: $this->process);

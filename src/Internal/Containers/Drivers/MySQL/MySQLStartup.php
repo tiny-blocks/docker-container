@@ -6,6 +6,7 @@ namespace TinyBlocks\DockerContainer\Internal\Containers\Drivers\MySQL;
 
 use TinyBlocks\DockerContainer\ContainerStarted;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
+use TinyBlocks\DockerContainer\Internal\Client\CommandText;
 use TinyBlocks\DockerContainer\Waits\Conditions\MySQL\MySQLReady;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitForDependency;
 use TinyBlocks\Time\Duration;
@@ -33,7 +34,7 @@ final readonly class MySQLStartup
     {
         ContainerWaitForDependency::untilReady(condition: MySQLReady::from(container: $containerStarted))
             ->withTimeout(timeout: $this->readinessTimeout)
-            ->waitBefore();
+            ->waitAfter(containerStarted: $containerStarted);
 
         $environmentVariables = $containerStarted->getEnvironmentVariables();
         $database = $environmentVariables->getValueBy(key: 'MYSQL_DATABASE');
@@ -50,7 +51,10 @@ final readonly class MySQLStartup
         $execution = $containerStarted->executeAfterStarted(commands: $setup);
 
         if (!$execution->isSuccessful()) {
-            throw DockerCommandExecutionFailed::from(reason: $execution->getOutput(), command: implode(' ', $setup));
+            throw DockerCommandExecutionFailed::from(
+                reason: $execution->getOutput(),
+                command: CommandText::from(arguments: $setup)->toString()
+            );
         }
     }
 

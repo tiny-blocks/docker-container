@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer;
 
 use TinyBlocks\DockerContainer\Exceptions\ContainerExitUnsuccessful;
+use TinyBlocks\DockerContainer\Exceptions\ContainerNotReusable;
+use TinyBlocks\DockerContainer\Exceptions\ContainerStoppedUnexpectedly;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\Exceptions\ImageNameEmpty;
 use TinyBlocks\DockerContainer\Internal\Client\CommandLineDockerClient;
+use TinyBlocks\DockerContainer\Internal\Client\TimeBoundClient;
 use TinyBlocks\DockerContainer\Internal\Containers\ContainerSharing;
 use TinyBlocks\DockerContainer\Internal\Containers\ContainerStartup;
 use TinyBlocks\DockerContainer\Internal\Containers\ContainerWaits;
@@ -62,11 +65,12 @@ final readonly class GenericDockerContainer
      * removed.</p>
      *
      * @param array<int, string> $commands The command, and its arguments, the container runs on startup.
-     * @return DisposableContainer The started container, owned by this process.
+     * @return DisposableContainer&InspectableContainer The started container, owned by this process.
+     * @throws ContainerStoppedUnexpectedly If the container stops while a wait strategy polls it.
      * @throws DockerCommandExecutionFailed If a Docker command fails.
      * @throws ContainerWaitTimeout If a wait strategy is not satisfied within its timeout.
      */
-    public function run(array $commands = []): DisposableContainer
+    public function run(array $commands = []): DisposableContainer&InspectableContainer
     {
         return new ContainerStartup(waits: $this->waits, client: $this->client, definition: $this->definition)
             ->start(commands: $commands);
@@ -100,6 +104,20 @@ final readonly class GenericDockerContainer
     }
 
     /**
+     * Returns a copy of the GenericDockerContainer whose processes run as the user the image declares.
+     *
+     * <p>By default, the container runs as <code>root</code>, whatever user the image declares. Images that refuse
+     * to run as <code>root</code> need this. The files copied or mounted into the container must then be readable
+     * by the user of the image.</p>
+     *
+     * @return GenericDockerContainer The copy that keeps the user of the image.
+     */
+    public function withImageUser(): GenericDockerContainer
+    {
+        return clone($this, ['definition' => $this->definition->withImageUser()]);
+    }
+
+    /**
      * Starts the container unless one with the same name already exists, in which case that one is reused.
      *
      * <p>The returned container is shared by every PHP process that asks for the same name, as in mutation
@@ -109,14 +127,17 @@ final readonly class GenericDockerContainer
      *
      * <p>Processes asking for the same name at the same time are safe: Docker lets only one of them create the
      * container, and the others reuse it. A container another process has created but not started yet is handed
-     * over only once it has started.</p>
+     * over only once it has started, and a container Docker is about to remove is replaced by a new one. A container
+     * kept after it stopped, or paused, is never handed over nor removed.</p>
      *
      * @param array<int, string> $commands The command, and its arguments, a new container runs on startup.
-     * @return SharedContainer The existing or newly started container.
+     * @return InspectableContainer&SharedContainer The existing or newly started container.
+     * @throws ContainerNotReusable If a container with the same name exists but is stopped or paused.
+     * @throws ContainerStoppedUnexpectedly If the container stops while a wait strategy polls it.
      * @throws DockerCommandExecutionFailed If a Docker command fails.
      * @throws ContainerWaitTimeout If a wait strategy is not satisfied within its timeout.
      */
-    public function runIfNotExists(array $commands = []): SharedContainer
+    public function runIfNotExists(array $commands = []): InspectableContainer&SharedContainer
     {
         $startup = new ContainerStartup(waits: $this->waits, client: $this->client, definition: $this->definition);
 
@@ -252,6 +273,21 @@ final readonly class GenericDockerContainer
     public function withoutAutoRemove(): GenericDockerContainer
     {
         return clone($this, ['definition' => $this->definition->withoutAutoRemove()]);
+    }
+
+    /**
+     * Returns a copy of the GenericDockerContainer with the timeout of its plain Docker commands replaced.
+     *
+     * <p>The timeout bounds each file copied into the container, each command run inside it with
+     * <code>executeAfterStarted()</code>, and every other Docker command that has no timeout of its own. Until it is
+     * set, the default timeout of the client applies, 60 seconds for the local docker executable.</p>
+     *
+     * @param Duration $timeout The longest time each command may take.
+     * @return GenericDockerContainer The copy with the new command timeout.
+     */
+    public function withCommandTimeout(Duration $timeout): GenericDockerContainer
+    {
+        return clone($this, ['client' => new TimeBoundClient(client: $this->client, timeout: $timeout)]);
     }
 
     /**

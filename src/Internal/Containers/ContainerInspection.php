@@ -13,16 +13,32 @@ use TinyBlocks\DockerContainer\Internal\Containers\Environment\EnvironmentVariab
 final readonly class ContainerInspection
 {
     private const int LIMIT = 2;
-    private const string CREATED = 'created';
+    private const string HEALTHY = 'healthy';
     private const string SEPARATOR = '=';
 
     private function __construct(private array $inspectResult)
     {
     }
 
-    public static function from(array $inspectResult): ContainerInspection
+    public static function tryFrom(string $output): ?ContainerInspection
     {
-        return new ContainerInspection(inspectResult: $inspectResult);
+        $inspectPayload = json_decode($output, true);
+
+        if (!is_array($inspectPayload) || empty($inspectPayload[0]) || !is_array($inspectPayload[0])) {
+            return null;
+        }
+
+        return new ContainerInspection(inspectResult: $inspectPayload[0]);
+    }
+
+    public function status(): ContainerStatus
+    {
+        return ContainerStatus::fromState(state: ($this->inspectResult['State']['Status'] ?? ''));
+    }
+
+    public function isHealthy(): bool
+    {
+        return ($this->inspectResult['State']['Health']['Status'] ?? '') === self::HEALTHY;
     }
 
     public function toAddress(): Address
@@ -41,14 +57,17 @@ final readonly class ContainerInspection
         );
     }
 
+    public function isSettling(): bool
+    {
+        $status = $this->status();
+        $isRemovedOnceStopped = ($this->inspectResult['HostConfig']['AutoRemove'] ?? null) === true;
+
+        return $status->isTransient() || ($isRemovedOnceStopped && $status->hasStopped());
+    }
+
     public function toContainerId(): ContainerId
     {
         return ContainerId::from(value: (string)($this->inspectResult['Id'] ?? ''));
-    }
-
-    public function wasNeverStarted(): bool
-    {
-        return ($this->inspectResult['State']['Status'] ?? '') === self::CREATED;
     }
 
     public function toEnvironmentVariables(): EnvironmentVariables

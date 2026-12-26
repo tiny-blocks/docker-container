@@ -34,8 +34,7 @@ final readonly class DockerCreate implements DockerCommandWithTimeout
         return [
             'docker',
             'create',
-            '--user',
-            'root',
+            ...$this->definition->user->toArguments(),
             '--name',
             $name,
             '--hostname',
