@@ -4,11 +4,16 @@
     "license": "MIT",
     "type": "library",
     "keywords": [
+        "php",
         "docker",
+        "phpunit",
+        "testing",
         "container",
+        "open-source",
         "tiny-blocks",
-        "integration-tests",
-        "disposable-infrastructure"
+        "testcontainers",
+        "docker-container",
+        "integration-testing"
     ],
     "authors": [
         {
