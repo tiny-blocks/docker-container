@@ -39,15 +39,9 @@ parameters:
               - src/Internal/Commands/DockerExecute.php
               - src/Internal/Commands/DockerCreate.php
               - src/Internal/Containers/Address/Ports.php
-        # toArguments() merges the options of every kind, while Collection::merge() takes only the element type it began with.
-        - message: '~Collection<[^>]+Entrypoint>::(merge|add)\(\) expects~'
-          path: src/Internal/Containers/Definitions/ContainerDefinition.php
-        # Collection each/reduce pass concrete closures against the mixed-typed variadic API.
+        # PublishedPorts maps the bindings that docker inspect json_decode yields as mixed.
         - identifier: argument.type
-          paths:
-              - src/Internal/Containers/LeftoverContainers.php
-              - src/Internal/Containers/Address/Ports.php
-              - src/Internal/Containers/Address/PublishedPorts.php
+          path: src/Internal/Containers/Address/PublishedPorts.php
         # docker inspect json_decode feeds mixed values across the system boundary.
         - identifier: argument.type
           path: src/Internal/Containers/ContainerInspection.php

@@ -72,7 +72,7 @@ final readonly class ContainerDefinition
             ->merge(other: $this->networks)
             ->merge(other: $this->volumeMappings)
             ->merge(other: $this->tmpfsMounts)
-            ->add($this->removal)
+            ->merge(other: Collection::createFrom(elements: [$this->removal]))
             ->merge(other: $this->environmentVariables)
             ->map(transformations: static fn(ContainerOption $option): array => $option->toArguments())
             ->flatten()
