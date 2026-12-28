@@ -15,10 +15,8 @@ final readonly class DatabaseSetup
     private const string GRANT_ALL = "GRANT ALL PRIVILEGES ON *.* TO 'root'@%s WITH GRANT OPTION;";
     private const string CREATE_ROOT = "CREATE USER IF NOT EXISTS 'root'@%s IDENTIFIED BY %s;";
     private const string CREATE_USER = "CREATE USER IF NOT EXISTS %s@'%%' IDENTIFIED BY %s;";
-    private const string ROOT_PASSWORD = 'MYSQL_PWD=%s';
     private const string GRANT_DATABASE = "GRANT ALL ON %s.* TO %s@'%%';";
     private const string CREATE_DATABASE = 'CREATE DATABASE IF NOT EXISTS %s;';
-    private const string FLUSH_PRIVILEGES = 'FLUSH PRIVILEGES;';
 
     /**
      * @param Collection<string> $statements
@@ -38,7 +36,11 @@ final readonly class DatabaseSetup
             return;
         }
 
-        $commands = $this->toCommands(endpoint: ServerEndpoint::SOCKET);
+        $commands = SetupCommand::from(
+            endpoint: ServerEndpoint::SOCKET,
+            password: $this->rootPassword,
+            statements: $this->statements
+        )->toArguments();
         $execution = $containerStarted->executeAfterStarted(commands: $commands);
 
         if (!$execution->isSuccessful()) {
@@ -59,19 +61,6 @@ final readonly class DatabaseSetup
                 sprintf(self::GRANT_DATABASE, SqlIdentifier::from(value: $database)->toPattern(), $account)
             )
         ]);
-    }
-
-    public function toCommands(ServerEndpoint $endpoint): array
-    {
-        return [
-            'env',
-            sprintf(self::ROOT_PASSWORD, $this->rootPassword),
-            'mysql',
-            '-uroot',
-            ...$endpoint->toArguments(),
-            '-e',
-            $this->statements->add(self::FLUSH_PRIVILEGES)->joinToString(separator: ' ')
-        ];
     }
 
     public function withDatabase(string $name): DatabaseSetup
@@ -99,10 +88,14 @@ final readonly class DatabaseSetup
             return false;
         }
 
+        $commands = SetupCommand::from(
+            endpoint: ServerEndpoint::NETWORK,
+            password: $this->rootPassword,
+            statements: $this->statements
+        )->toArguments();
+
         try {
-            return $containerStarted
-                ->executeAfterStarted(commands: $this->toCommands(endpoint: ServerEndpoint::NETWORK))
-                ->isSuccessful();
+            return $containerStarted->executeAfterStarted(commands: $commands)->isSuccessful();
         } catch (Throwable) {
             return false;
         }

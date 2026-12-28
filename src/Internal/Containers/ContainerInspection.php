@@ -38,7 +38,7 @@ final readonly class ContainerInspection
 
     public function belongsTo(Name $name): bool
     {
-        $reported = (string)($this->inspectResult['Name'] ?? '');
+        $reported = ($this->inspectResult['Name'] ?? '');
 
         return $reported === '' || $name->matches(reported: $reported);
     }

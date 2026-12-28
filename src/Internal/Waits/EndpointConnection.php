@@ -20,7 +20,7 @@ final readonly class EndpointConnection
         }
 
         stream_set_timeout($this->stream, 0, self::GREETING_TIMEOUT_IN_MICROSECONDS);
-        @fread($this->stream, 1);
+        @fgetc($this->stream);
 
         return !feof($this->stream);
     }

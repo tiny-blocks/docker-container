@@ -303,6 +303,34 @@ final class ContainerWaitForConditionTest extends TestCase
         self::assertSame([1.0, 1.0, [0, 100_000], 1.0, [0, 100_000]], SocketMock::timeouts());
     }
 
+    public function testWaitWhenTimeoutElapsesThenTheLogsAreNoLongerFollowed(): void
+    {
+        /** @Given a Docker client that follows the logs of a container that keeps running */
+        DockerExecutable::replaceWith(script: sprintf(
+            <<<'SHELL'
+                case "$1" in
+                    create)  echo '%s' ;;
+                    inspect) echo '%s' ;;
+                    logs)    [ "$2" = --follow ] && echo $$ > "$0.follower" && exec sleep 5 ;;
+                    exec)    exit 1 ;;
+                esac
+                SHELL,
+            InspectResponseFixture::containerId(),
+            json_encode([InspectResponseFixture::build()])
+        ));
+
+        /** @And a wait for a command that never succeeds */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: CommandSuccessful::running(commands: ['true']));
+
+        try {
+            /** @When the container is started */
+            GenericDockerContainer::from(image: 'alpine:latest')->withWaitAfterStarted(wait: $wait)->run();
+        } catch (ContainerWaitTimeout) {
+            /** @Then no process should be left following its logs */
+            self::assertFalse(DockerExecutable::followsLogs());
+        }
+    }
+
     public function testWaitWhenHttpAnswerIsSuccessfulThenTheContainerIsReady(): void
     {
         /** @Given a wait for a successful HTTP answer */
@@ -328,6 +356,32 @@ final class ContainerWaitForConditionTest extends TestCase
             SocketMock::requested()
         );
         self::assertSame([1.0, 1.0, [5, 0], 1.0, [5, 0], 1.0, [5, 0]], SocketMock::timeouts());
+    }
+
+    public function testWaitWhenContainerIsReadyThenItsLogsAreNoLongerFollowed(): void
+    {
+        /** @Given a Docker client that follows the logs of a container that keeps running */
+        DockerExecutable::replaceWith(script: sprintf(
+            <<<'SHELL'
+                case "$1" in
+                    create)  echo '%s' ;;
+                    inspect) echo '%s' ;;
+                    logs)    [ "$2" = --follow ] && echo $$ > "$0.follower" && exec sleep 5 ;;
+                    exec)    [ -s "$0.follower" ] ;;
+                esac
+                SHELL,
+            InspectResponseFixture::containerId(),
+            json_encode([InspectResponseFixture::build()])
+        ));
+
+        /** @And a wait for a command that succeeds once the logs are followed */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: CommandSuccessful::running(commands: ['true']));
+
+        /** @When the container is started */
+        GenericDockerContainer::from(image: 'alpine:latest')->withWaitAfterStarted(wait: $wait)->run();
+
+        /** @Then no process should be left following its logs */
+        self::assertFalse(DockerExecutable::followsLogs());
     }
 
     public function testWaitWhenConditionIsNeverSatisfiedThenContainerWaitTimeout(): void

@@ -27,7 +27,7 @@ parameters:
               - src/Internal/Containers/Drivers/Flyway/FlywaySchemas.php
               - src/Internal/Containers/Drivers/Flyway/FlywaySettings.php
               - src/Internal/Containers/Drivers/Flyway/FlywaySource.php
-              - src/Internal/Containers/Drivers/MySQL/DatabaseSetup.php
+              - src/Internal/Containers/Drivers/MySQL/SetupCommand.php
               - src/Internal/Containers/Drivers/MySQL/DatabaseDefinition.php
               - src/Internal/Containers/Drivers/MySQL/ServerEndpoint.php
               - src/Internal/Containers/Environment/EnvironmentVariables.php
@@ -51,7 +51,7 @@ parameters:
         # docker inspect json_decode feeds mixed values across the system boundary.
         - identifier: argument.type
           path: src/Internal/Containers/ContainerInspection.php
-        # DatabaseSetup assembles the setup argument list as a raw array, where PHPDoc is prohibited.
+        # DatabaseSetup passes on the raw argument list of SetupCommand, where PHPDoc is prohibited.
         - identifier: argument.type
           path: src/Internal/Containers/Drivers/MySQL/DatabaseSetup.php
         # DatabaseDefinition reduces the raw list of granted hosts, where PHPDoc is prohibited.
@@ -77,7 +77,7 @@ parameters:
         # CommandSuccessful passes on the command its documented factory receives, where PHPDoc is prohibited.
         - identifier: argument.type
           path: src/Waits/Conditions/CommandSuccessful.php
-        # proc_open takes a redirected descriptor, whose integer target the stub of phpstan leaves out.
+        # ProcessStream hands a raw argument list and the file it holds as mixed to native functions.
         - identifier: argument.type
           path: src/Internal/Client/ProcessStream.php
         # docker inspect json_decode yields a mixed value iterated at the boundary.

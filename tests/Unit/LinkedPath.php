@@ -23,8 +23,7 @@ final class LinkedPath
         }
 
         $link = LinkedPath::path(name: 'current');
-        @unlink($link);
-        symlink(LinkedPath::path(name: $target), $link);
+        exec(sprintf('ln -sfn %s %s', escapeshellarg(LinkedPath::path(name: $target)), escapeshellarg($link)));
 
         return $link;
     }

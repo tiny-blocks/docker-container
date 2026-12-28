@@ -23,7 +23,7 @@ final readonly class CommandText
 
     public function toString(): string
     {
-        $redacted = preg_replace(array_keys(self::REDACTIONS), array_values(self::REDACTIONS), $this->arguments);
+        $redacted = preg_replace(array_keys(self::REDACTIONS), self::REDACTIONS, $this->arguments);
         $template = "'%s'";
         $quoted = array_map(
             static fn(string $argument): string => sprintf($template, strtr($argument, self::ESCAPES)),

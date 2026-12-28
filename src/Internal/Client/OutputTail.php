@@ -24,7 +24,7 @@ final readonly class OutputTail
         $start = $length;
 
         for ($line = 0; $line < self::LINES && $start > 0; $line++) {
-            $start = (int)strrpos($output, "\n", ($start - $length - 1));
+            $start = strrpos($output, "\n", ($start - $length - 1));
         }
 
         return $start > 0 ? substr($output, ($start + 1)) : $output;
