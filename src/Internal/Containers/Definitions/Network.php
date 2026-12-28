@@ -21,4 +21,11 @@ final readonly class Network implements ContainerOption
 
         return [sprintf($template, $this->name)];
     }
+
+    public function isMissingAccordingTo(string $reason): bool
+    {
+        $template = 'network %s not found';
+
+        return str_contains($reason, sprintf($template, $this->name));
+    }
 }

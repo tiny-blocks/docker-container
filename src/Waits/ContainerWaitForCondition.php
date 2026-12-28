@@ -57,6 +57,9 @@ final readonly class ContainerWaitForCondition implements ContainerWaitAfterStar
     /**
      * Returns a copy of the ContainerWaitForCondition with the timeout replaced.
      *
+     * <p>A check that is still running when the time ends is not interrupted. It ends by itself, or at the timeout of
+     * the command it runs, and the wait succeeds when it passes.</p>
+     *
      * @param Duration $timeout The longest time to wait for the condition to be satisfied.
      * @return ContainerWaitForCondition The copy with the new timeout.
      */

@@ -16,6 +16,7 @@ use TinyBlocks\DockerContainer\Internal\Waits\PublishedEndpoint;
  */
 final readonly class HttpSuccessful implements ContainerCondition
 {
+    private const string REQUEST_TARGET = '#^(?:/|[a-z][a-z\d+.-]*://)#i';
     private const string SUCCESSFUL_STATUS = '#^HTTP/\S+ 2\d\d\b#';
 
     private function __construct(private string $path, private int $portOnContainer)
@@ -25,13 +26,18 @@ final readonly class HttpSuccessful implements ContainerCondition
     /**
      * Creates an HttpSuccessful from the path to request and a port of the container.
      *
-     * @param string $path The path to request, query included (e.g., "/health").
+     * @param string $path The path to request, query included (e.g., "/health"). The leading slash may be left out.
      * @param int $portOnContainer The port inside the container.
      * @return HttpSuccessful The created condition.
      */
     public static function at(string $path, int $portOnContainer): HttpSuccessful
     {
-        return new HttpSuccessful(path: $path, portOnContainer: $portOnContainer);
+        $template = '/%s';
+
+        return new HttpSuccessful(
+            path: preg_match(self::REQUEST_TARGET, $path) === 1 ? $path : sprintf($template, $path),
+            portOnContainer: $portOnContainer
+        );
     }
 
     public function isSatisfiedBy(InspectableContainer $container): bool

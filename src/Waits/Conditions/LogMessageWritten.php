@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\DockerContainer\Waits\Conditions;
 
+use TinyBlocks\DockerContainer\Exceptions\LogPatternInvalid;
 use TinyBlocks\DockerContainer\InspectableContainer;
 
 /**
@@ -18,7 +19,8 @@ final readonly class LogMessageWritten implements ContainerCondition
     /**
      * Creates a LogMessageWritten from a regular expression the logs must match.
      *
-     * <p>It suits a message that must appear more than once, as in <code>/(ready.*){2}/s</code>.</p>
+     * <p>It suits a message that must appear more than once, as in <code>/(ready.*){2}/s</code>. A pattern that is
+     * not a valid regular expression raises <code>LogPatternInvalid</code> at the first check.</p>
      *
      * @param string $pattern The regular expression, delimiters included.
      * @return LogMessageWritten The created condition.
@@ -43,6 +45,10 @@ final readonly class LogMessageWritten implements ContainerCondition
 
     public function isSatisfiedBy(InspectableContainer $container): bool
     {
+        if (@preg_grep($this->pattern, []) === false) {
+            throw new LogPatternInvalid(pattern: $this->pattern);
+        }
+
         return preg_match($this->pattern, $container->getLogs()) === 1;
     }
 }

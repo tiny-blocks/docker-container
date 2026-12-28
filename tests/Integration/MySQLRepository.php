@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Test\Integration;
+namespace Test\TinyBlocks\DockerContainer\Integration;
 
 use PDO;
 use TinyBlocks\DockerContainer\ContainerStarted;

@@ -14,11 +14,23 @@ final readonly class Name
 
     public static function from(string $value): Name
     {
-        return new Name(value: $value);
+        return $value === '' ? Name::generated() : new Name(value: $value);
     }
 
     public static function generated(): Name
     {
         return new Name(value: Ksuid::random()->value());
+    }
+
+    public function matches(string $reported): bool
+    {
+        return ltrim($this->value, '/') === ltrim($reported, '/');
+    }
+
+    public function isTakenAccordingTo(string $reason): bool
+    {
+        $template = '%s" is already in use by';
+
+        return str_contains($reason, sprintf($template, ltrim($this->value, '/')));
     }
 }

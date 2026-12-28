@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit\Internal\Client;
+namespace Test\TinyBlocks\DockerContainer\Unit\Internal\Client;
 
 use PHPUnit\Framework\TestCase;
-use Test\Models\InspectResponseFixture;
-use Test\Unit\CommandMock;
-use Test\Unit\CommandWithTimeoutMock;
-use Test\Unit\DockerExecutable;
+use Test\TinyBlocks\DockerContainer\Models\InspectResponseFixture;
+use Test\TinyBlocks\DockerContainer\Unit\CommandMock;
+use Test\TinyBlocks\DockerContainer\Unit\CommandWithTimeoutMock;
+use Test\TinyBlocks\DockerContainer\Unit\DockerExecutable;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\Internal\Client\CommandLineDockerClient;
 use TinyBlocks\DockerContainer\Internal\Containers\ContainerId;
@@ -265,6 +265,24 @@ final class CommandLineDockerClientTest extends TestCase
         /** @Then the execution should carry the standard output only */
         self::assertTrue($execution->isSuccessful());
         self::assertSame("outcome\n", $execution->getOutput());
+    }
+
+    public function testReadLastLogsWithTimeoutWhenItElapsesThenTheFailureCarriesWhatWasWritten(): void
+    {
+        /** @Given a docker executable that writes some logs and then hangs */
+        DockerExecutable::replaceWith(script: 'echo booting >&2; exec sleep 5');
+
+        /** @Then the failure should name the command and carry the logs read so far */
+        $this->expectException(DockerCommandExecutionFailed::class);
+        $this->expectExceptionMessageMatches(
+            "/^Failed to execute command <'docker' 'logs' '--tail' '100' '6acae5967be0'> .*of 1 seconds.*<booting>\.$/"
+        );
+
+        /** @When the last logs are read within one second */
+        $this->client->readLastLogsWithTimeout(
+            id: ContainerId::from(value: InspectResponseFixture::containerId()),
+            timeout: Duration::fromSeconds(seconds: 1)
+        );
     }
 
     public function testExecuteWithTimeoutWhenCommandOutlastsTimeoutThenDockerCommandExecutionFailed(): void

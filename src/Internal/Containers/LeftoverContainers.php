@@ -6,18 +6,24 @@ namespace TinyBlocks\DockerContainer\Internal\Containers;
 
 use TinyBlocks\Collection\Collection;
 use TinyBlocks\DockerContainer\DockerClient;
+use TinyBlocks\DockerContainer\Internal\Client\TolerantExecutor;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerList;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerRemove;
 
-final readonly class OwnedContainers
+final readonly class LeftoverContainers
 {
     public function __construct(private DockerClient $client)
     {
     }
 
-    public function remove(Name $name): void
+    public function remove(ContainerId $id): void
     {
-        $listing = $this->client->execute(command: DockerList::from(run: Run::current(), name: $name));
+        new TolerantExecutor(client: $this->client)->execute(command: DockerRemove::from(id: $id));
+    }
+
+    public function removeNeverStarted(Name $name): void
+    {
+        $listing = new TolerantExecutor(client: $this->client)->execute(command: DockerList::from(name: $name));
 
         if (!$listing->isSuccessful()) {
             return;
@@ -25,8 +31,6 @@ final readonly class OwnedContainers
 
         Collection::createFrom(elements: explode(PHP_EOL, trim($listing->getOutput())))
             ->filter()
-            ->each(actions: fn(string $id) => $this->client->execute(
-                command: DockerRemove::from(id: ContainerId::from(value: $id))
-            ));
+            ->each(actions: fn(string $id) => $this->remove(id: ContainerId::from(value: $id)));
     }
 }

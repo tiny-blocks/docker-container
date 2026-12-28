@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace TinyBlocks\DockerContainer\Internal\Containers;
 
-use TinyBlocks\DockerContainer\Internal\Exceptions\ContainerIdEmpty;
-use TinyBlocks\DockerContainer\Internal\Exceptions\ContainerIdTooShort;
+use TinyBlocks\DockerContainer\Exceptions\ContainerIdEmpty;
+use TinyBlocks\DockerContainer\Exceptions\ContainerIdTooShort;
 
 final readonly class ContainerId
 {

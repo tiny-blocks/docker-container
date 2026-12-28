@@ -6,7 +6,8 @@ namespace TinyBlocks\DockerContainer\Internal\Containers;
 
 enum ContainerStatus: string
 {
-    private const string NOT_FOUND = '/no such (container|object)/i';
+    private const string NOT_FOUND = '/no such (container|object)|^\s*\[\s*\]\s*$/i';
+    private const string REMOVAL_IN_PROGRESS = '/removal of container \S+ is already in progress/i';
 
     case DEAD = 'dead';
     case ABSENT = 'absent';
@@ -25,7 +26,11 @@ enum ContainerStatus: string
 
     public static function fromFailure(string $output): ContainerStatus
     {
-        return preg_match(self::NOT_FOUND, $output) === 1 ? ContainerStatus::ABSENT : ContainerStatus::UNKNOWN;
+        return match (true) {
+            preg_match(self::NOT_FOUND, $output) === 1           => ContainerStatus::ABSENT,
+            preg_match(self::REMOVAL_IN_PROGRESS, $output) === 1 => ContainerStatus::REMOVING,
+            default                                              => ContainerStatus::UNKNOWN
+        };
     }
 
     public function isRunning(): bool

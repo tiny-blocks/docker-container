@@ -9,6 +9,7 @@ use TinyBlocks\DockerContainer\InspectableContainer;
 
 final readonly class PublishedEndpoint
 {
+    private const int HTTP_PORT = 80;
     private const float CONNECTION_TIMEOUT_IN_SECONDS = 1.0;
 
     private function __construct(private string $host, private int $port)
@@ -28,12 +29,14 @@ final readonly class PublishedEndpoint
 
     public function connect(): EndpointConnection
     {
-        $template = 'tcp://%s:%d';
-        $address = sprintf($template, $this->host, $this->port);
+        $template = '%s:%d';
+        $endpoint = sprintf($template, $this->host, $this->port);
+        $addressTemplate = 'tcp://%s';
+        $address = sprintf($addressTemplate, $endpoint);
 
         return new EndpointConnection(
-            host: $this->host,
-            stream: @stream_socket_client($address, $code, $reason, self::CONNECTION_TIMEOUT_IN_SECONDS)
+            stream: @stream_socket_client($address, $code, $reason, self::CONNECTION_TIMEOUT_IN_SECONDS),
+            authority: $this->port === self::HTTP_PORT ? $this->host : $endpoint
         );
     }
 }

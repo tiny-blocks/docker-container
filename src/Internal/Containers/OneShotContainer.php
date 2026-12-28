@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer\Internal\Containers;
 
 use TinyBlocks\DockerContainer\DockerClient;
+use TinyBlocks\DockerContainer\Exceptions\ContainerExitUnsuccessful;
 use TinyBlocks\DockerContainer\ExecutionCompleted;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\ContainerDefinition;
 use TinyBlocks\Time\Duration;
@@ -22,9 +23,14 @@ final readonly class OneShotContainer
         $attempts = $definition->startAttempts();
 
         do {
-            $attempts--;
-            $id = $launcher->create(commands: $commands, definition: $definition->withoutAutoRemove());
-            $execution = $attempt->run(id: $id, retryable: $attempts > 0);
+            $attempts = $attempts->afterOne();
+            $container = $launcher->create(commands: $commands, definition: $definition->withoutAutoRemove());
+
+            try {
+                $execution = $attempt->run(id: $container->id, attempts: $attempts);
+            } catch (ContainerExitUnsuccessful $failure) {
+                throw $container->causeOf(failure: $failure);
+            }
         } while (is_null($execution));
 
         return $execution;

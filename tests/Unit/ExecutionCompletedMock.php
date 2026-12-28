@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit;
+namespace Test\TinyBlocks\DockerContainer\Unit;
 
 use TinyBlocks\DockerContainer\ExecutionCompleted;
 

@@ -15,13 +15,17 @@ use TinyBlocks\Time\Duration;
 
 final readonly class MySQLStarted implements DisposableContainer, InspectableContainer, MySQLContainerStarted
 {
-    private function __construct(private InspectableContainer&DisposableContainer $containerStarted)
-    {
+    private function __construct(
+        private JdbcUrl $jdbcUrl,
+        private InspectableContainer&DisposableContainer $containerStarted
+    ) {
     }
 
-    public static function from(InspectableContainer&DisposableContainer $containerStarted): MySQLStarted
-    {
-        return new MySQLStarted(containerStarted: $containerStarted);
+    public static function from(
+        JdbcUrl $jdbcUrl,
+        InspectableContainer&DisposableContainer $containerStarted
+    ): MySQLStarted {
+        return new MySQLStarted(jdbcUrl: $jdbcUrl, containerStarted: $containerStarted);
     }
 
     public function stop(Duration $gracePeriod): ExecutionCompleted
@@ -66,7 +70,7 @@ final readonly class MySQLStarted implements DisposableContainer, InspectableCon
 
     public function getJdbcUrl(array $options = self::DEFAULT_JDBC_OPTIONS): string
     {
-        return JdbcUrl::from(containerStarted: $this->containerStarted)->toString(options: $options);
+        return $this->jdbcUrl->toString(options: $options);
     }
 
     public function getMappedPorts(): MappedPorts

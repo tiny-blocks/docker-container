@@ -36,6 +36,13 @@ final readonly class ContainerInspection
         return ContainerStatus::fromState(state: ($this->inspectResult['State']['Status'] ?? ''));
     }
 
+    public function belongsTo(Name $name): bool
+    {
+        $reported = (string)($this->inspectResult['Name'] ?? '');
+
+        return $reported === '' || $name->matches(reported: $reported);
+    }
+
     public function isHealthy(): bool
     {
         return ($this->inspectResult['State']['Health']['Status'] ?? '') === self::HEALTHY;
@@ -76,7 +83,7 @@ final readonly class ContainerInspection
         $variables = [];
 
         foreach ($rawEnvironment as $variable) {
-            [$key, $value] = explode(self::SEPARATOR, $variable, self::LIMIT);
+            [$key, $value] = array_pad(explode(self::SEPARATOR, $variable, self::LIMIT), self::LIMIT, '');
             $variables[$key] = $value;
         }
 

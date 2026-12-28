@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer\Internal\Containers\Drivers\MySQL;
 
 use TinyBlocks\DockerContainer\ContainerStarted;
-use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
-use TinyBlocks\DockerContainer\Internal\Client\CommandText;
+use TinyBlocks\DockerContainer\SharedContainer;
 use TinyBlocks\DockerContainer\Waits\Conditions\MySQL\MySQLReady;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitForDependency;
 use TinyBlocks\Time\Duration;
@@ -17,8 +16,8 @@ final readonly class MySQLStartup
     private const int DEFAULT_READINESS_TIMEOUT_IN_SECONDS = 60;
 
     private function __construct(
+        private DatabaseDefinition $database,
         private Duration $readinessTimeout,
-        private array $grantedHosts = [],
         private array $serverArguments = []
     ) {
     }
@@ -26,8 +25,20 @@ final readonly class MySQLStartup
     public static function create(): MySQLStartup
     {
         return new MySQLStartup(
+            database: DatabaseDefinition::create(),
             readinessTimeout: Duration::fromSeconds(seconds: self::DEFAULT_READINESS_TIMEOUT_IN_SECONDS)
         );
+    }
+
+    public function join(SharedContainer $containerStarted): void
+    {
+        $isComplete = $containerStarted->wasReused() && $this->database
+            ->setupOn(containerStarted: $containerStarted)
+            ->appliesOverNetworkTo(containerStarted: $containerStarted);
+
+        if (!$isComplete) {
+            $this->complete(containerStarted: $containerStarted);
+        }
     }
 
     public function complete(ContainerStarted $containerStarted): void
@@ -36,26 +47,15 @@ final readonly class MySQLStartup
             ->withTimeout(timeout: $this->readinessTimeout)
             ->waitAfter(containerStarted: $containerStarted);
 
-        $environmentVariables = $containerStarted->getEnvironmentVariables();
-        $database = $environmentVariables->getValueBy(key: 'MYSQL_DATABASE');
+        $this->database->setupOn(containerStarted: $containerStarted)->applyTo(containerStarted: $containerStarted);
+    }
 
-        if ($database === '' && empty($this->grantedHosts)) {
-            return;
-        }
-
-        $setup = MySQLCommands::setupDatabase(
-            database: $database,
-            grantedHosts: $this->grantedHosts,
-            rootPassword: $environmentVariables->getValueBy(key: 'MYSQL_ROOT_PASSWORD')
+    public function jdbcUrlOf(ContainerStarted $containerStarted): JdbcUrl
+    {
+        return JdbcUrl::from(
+            database: $this->database->nameOn(containerStarted: $containerStarted),
+            containerStarted: $containerStarted
         );
-        $execution = $containerStarted->executeAfterStarted(commands: $setup);
-
-        if (!$execution->isSuccessful()) {
-            throw DockerCommandExecutionFailed::from(
-                reason: $execution->getOutput(),
-                command: CommandText::from(arguments: $setup)->toString()
-            );
-        }
     }
 
     public function commandsFor(array $commands): array
@@ -63,9 +63,14 @@ final readonly class MySQLStartup
         return [...$commands, ...$this->serverArguments];
     }
 
+    public function withVariable(string $key, string $value): MySQLStartup
+    {
+        return clone($this, ['database' => $this->database->withVariable(key: $key, value: $value)]);
+    }
+
     public function withGrantedHosts(array $hosts): MySQLStartup
     {
-        return clone($this, ['grantedHosts' => $hosts]);
+        return clone($this, ['database' => $this->database->withGrantedHosts(hosts: $hosts)]);
     }
 
     public function withEphemeralStorage(): MySQLStartup

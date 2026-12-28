@@ -17,6 +17,16 @@ final readonly class EnvironmentVariables implements ContainerEnvironmentVariabl
         return new EnvironmentVariables(variables: $variables);
     }
 
+    public static function none(): EnvironmentVariables
+    {
+        return new EnvironmentVariables(variables: []);
+    }
+
+    public function with(string $key, string $value): EnvironmentVariables
+    {
+        return new EnvironmentVariables(variables: [...$this->variables, $key => $value]);
+    }
+
     public function getValueBy(string $key): string
     {
         return (string)($this->variables[$key] ?? '');

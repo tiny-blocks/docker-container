@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit;
+namespace Test\TinyBlocks\DockerContainer\Unit;
 
 use Throwable;
 use TinyBlocks\DockerContainer\DockerClient;
@@ -15,6 +15,7 @@ final class ClientMock implements DockerClient
     private const array UNANSWERED = [
         'docker cp'                       => ['', true],
         'docker ps'                       => ['', false],
+        'docker rm'                       => ['', true],
         'docker run'                      => ['', true],
         'docker exec'                     => ['', true],
         'docker logs'                     => ['', true],
@@ -22,6 +23,8 @@ final class ClientMock implements DockerClient
         'docker start'                    => ['', true],
         'docker create'                   => ['', true],
         'docker inspect'                  => ['[null]', false],
+        'docker network prune'            => ['', true],
+        'docker network create'           => ['', true],
         'docker start --attach'           => ['', true],
         'docker inspect --type container' => ['', false],
         ''                                => ['', true]
@@ -29,6 +32,8 @@ final class ClientMock implements DockerClient
 
     private array $responses = [
         'docker inspect --type container' => [],
+        'docker network create'           => [],
+        'docker network prune'            => [],
         'docker start --attach'           => [],
         'docker inspect'                  => [],
         'docker create'                   => [],
@@ -39,6 +44,7 @@ final class ClientMock implements DockerClient
         'docker run'                      => [],
         'docker cp'                       => [],
         'docker ps'                       => [],
+        'docker rm'                       => [],
         ''                                => []
     ];
 
@@ -109,6 +115,11 @@ final class ClientMock implements DockerClient
         return array_map(static fn(array $arguments): string => implode(' ', $arguments), $this->executedArguments);
     }
 
+    public function withDockerListException(Throwable $exception): void
+    {
+        $this->responses['docker ps'][] = $exception;
+    }
+
     public function withDockerStartResponse(string $output, bool $isSuccessful = true): void
     {
         $this->responses['docker start'][] = [$output, $isSuccessful];
@@ -122,6 +133,11 @@ final class ClientMock implements DockerClient
     public function withDockerLookupResponse(array $inspectResult): void
     {
         $this->responses['docker inspect --type container'][] = [json_encode([$inspectResult]), true];
+    }
+
+    public function withDockerRemoveResponse(string $output, bool $isSuccessful = true): void
+    {
+        $this->responses['docker rm'][] = [$output, $isSuccessful];
     }
 
     public function withDockerStartException(Throwable $exception): void
@@ -144,6 +160,11 @@ final class ClientMock implements DockerClient
         $this->responses['docker run'][] = $exception;
     }
 
+    public function withDockerRemoveException(Throwable $exception): void
+    {
+        $this->responses['docker rm'][] = $exception;
+    }
+
     public function withDockerExecuteException(Throwable $exception): void
     {
         $this->responses['docker exec'][] = $exception;
@@ -159,6 +180,16 @@ final class ClientMock implements DockerClient
         $this->responses['docker start --attach'][] = [$output, $isSuccessful];
     }
 
+    public function withDockerNetworkCreateResponse(string $output, bool $isSuccessful = true): void
+    {
+        $this->responses['docker network create'][] = [$output, $isSuccessful];
+    }
+
+    public function withDockerNetworkPruneException(Throwable $exception): void
+    {
+        $this->responses['docker network prune'][] = $exception;
+    }
+
     public function withFailedDockerInspectResponse(string $output): void
     {
         $this->responses['docker inspect'][] = [$output, false];
@@ -172,5 +203,10 @@ final class ClientMock implements DockerClient
     public function withDockerAttachedStartException(Throwable $exception): void
     {
         $this->responses['docker start --attach'][] = $exception;
+    }
+
+    public function withRefusedDockerCreateResponses(int $times, string $output): void
+    {
+        array_push($this->responses['docker create'], ...array_fill(0, $times, [$output, false]));
     }
 }

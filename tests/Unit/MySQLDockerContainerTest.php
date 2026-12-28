@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit;
+namespace Test\TinyBlocks\DockerContainer\Unit;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Test\Models\InspectResponseFixture;
+use Test\TinyBlocks\DockerContainer\Models\InspectResponseFixture;
 use TinyBlocks\DockerContainer\Exceptions\ContainerStoppedUnexpectedly;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
@@ -162,6 +162,25 @@ final class MySQLDockerContainerTest extends TestCase
 
         /** @Then the stop should be successful */
         self::assertTrue($stopped->isSuccessful());
+    }
+
+    public function testRunWhenCreateOptionIsAddedThenCreateCommandCarriesIt(): void
+    {
+        /** @Given a MySQL container with an option that has no method of its own */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withCreateOption(name: 'platform', value: 'linux/amd64');
+
+        /** @And the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @When the container is started */
+        $container->run();
+
+        /** @Then the create command should carry the option */
+        self::assertContains('--platform=linux/amd64', $this->client->getExecutedArguments()[0]);
     }
 
     public function testGetJdbcUrlWhenCustomOptionsAreGivenThenUrlCarriesThem(): void
@@ -770,6 +789,32 @@ final class MySQLDockerContainerTest extends TestCase
         self::assertSame([3306], $address->getPorts()->exposedPorts());
     }
 
+    #[DataProvider('databasesDataProvider')]
+    public function testGetJdbcUrlWhenReusedThenPointsToTheDatabaseOfTheDefinition(string $defined, string $url): void
+    {
+        /** @Given a MySQL container */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withName(name: 'shared-db')
+            ->withEnvironmentVariable(key: 'MYSQL_DATABASE', value: $defined);
+
+        /** @And the lookup finds a container started with the database "orders" */
+        $this->client->withDockerLookupResponse(
+            inspectResult: InspectResponseFixture::build(
+                hostname: 'shared-db',
+                environment: ['MYSQL_DATABASE=orders', 'MYSQL_ROOT_PASSWORD=root']
+            )
+        );
+
+        /** @When the JDBC URL of the reused container is read */
+        $started = $container->runIfNotExists();
+
+        /** @Then it should carry the database of the definition, or the one of the container when it names none */
+        self::assertSame($url, $started->getJdbcUrl(options: []));
+
+        /** @And the environment variables should stay the ones of the container */
+        self::assertSame('orders', $started->getEnvironmentVariables()->getValueBy(key: 'MYSQL_DATABASE'));
+    }
+
     public function testRunIfNotExistsWhenContainerIsNewThenWaitsUntilMySQLIsReady(): void
     {
         /** @Given a MySQL container that does not exist yet */
@@ -910,6 +955,24 @@ final class MySQLDockerContainerTest extends TestCase
 
         /** @When the container is started */
         $container->run();
+    }
+
+    public function testRunWhenTimezoneNamesAreLeftOutThenTheImageIsToldToSkipThem(): void
+    {
+        /** @Given a MySQL container without the names of the time zones */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)->withoutTimezoneNames();
+
+        /** @And the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the container details */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @When the container is started */
+        $container->run();
+
+        /** @Then the create command should carry the setting of the image */
+        self::assertContains('MYSQL_INITDB_SKIP_TZINFO=1', $this->client->getExecutedArguments()[0]);
     }
 
     public function testWithCommandTimeoutThenBoundsTheCommandsOfTheMySQLContainer(): void
@@ -1190,6 +1253,37 @@ final class MySQLDockerContainerTest extends TestCase
         self::assertSame('single-grant', $started->getName());
     }
 
+    public function testRunWhenDatabaseSetupAndCleanUpFailThenTheSetupFailureIsRaised(): void
+    {
+        /** @Given a MySQL container with a database */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withDatabase(database: 'test_adm');
+
+        /** @And the Docker daemon creates the container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And the inspect response carries the database */
+        $this->client->withDockerInspectResponse(
+            inspectResult: InspectResponseFixture::build(environment: ['MYSQL_DATABASE=test_adm'])
+        );
+
+        /** @And the MySQL readiness check succeeds */
+        $this->client->withDockerExecuteResponse(output: 'mysqld is alive');
+
+        /** @And the database setup is rejected by MySQL */
+        $this->client->withDockerExecuteResponse(output: 'ERROR 1044 (42000)', isSuccessful: false);
+
+        /** @And Docker refuses to remove the container */
+        $this->client->withDockerRemoveResponse(output: 'device or resource busy', isSuccessful: false);
+
+        /** @Then the reason of MySQL should be raised */
+        $this->expectException(DockerCommandExecutionFailed::class);
+        $this->expectExceptionMessageMatches('/Reason: ERROR 1044 \(42000\)$/');
+
+        /** @When the container is started */
+        $container->run();
+    }
+
     public function testStopWhenMySQLContainerIsSharedThenStopsTheUnderlyingContainer(): void
     {
         /** @Given a MySQL container reused from another process */
@@ -1355,6 +1449,33 @@ final class MySQLDockerContainerTest extends TestCase
         self::assertSame(1, HostMock::shutdownCallbackCount());
     }
 
+    #[DataProvider('incompleteUsersDataProvider')]
+    public function testRunIfNotExistsWhenTheUserIsIncompleteThenOnlyTheDatabaseIsCreated(string $key): void
+    {
+        /** @Given a MySQL container with a database and half of a user */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withName(name: 'shared-db')
+            ->withDatabase(database: 'billing')
+            ->withEnvironmentVariable(key: $key, value: 'app');
+
+        /** @And the lookup finds a container started with another database */
+        $this->client->withDockerLookupResponse(
+            inspectResult: InspectResponseFixture::build(
+                hostname: 'shared-db',
+                environment: ['MYSQL_DATABASE=orders', 'MYSQL_ROOT_PASSWORD=root']
+            )
+        );
+
+        /** @When runIfNotExists is called */
+        $container->runIfNotExists();
+
+        /** @Then no user should be created */
+        self::assertSame(
+            'CREATE DATABASE IF NOT EXISTS `billing`; FLUSH PRIVILEGES;',
+            array_last((array)array_last($this->client->getExecutedArguments()))
+        );
+    }
+
     public function testRunWhenReadinessCheckFailsAtFirstThenItIsRetriedUntilMySQLIsReady(): void
     {
         /** @Given a MySQL container */
@@ -1392,6 +1513,39 @@ final class MySQLDockerContainerTest extends TestCase
 
         /** @Then the container should start after retries */
         self::assertSame('retry-db', $started->getName());
+    }
+
+    public function testRunIfNotExistsWhenContainerIsReusedThenOneCommandCompletesTheSetup(): void
+    {
+        /** @Given a MySQL container that another process has started */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withName(name: 'shared-db')
+            ->withDatabase(database: 'orders')
+            ->withPassword(password: 'secret')
+            ->withUsername(user: 'app')
+            ->withRootPassword(rootPassword: 'root');
+
+        /** @And the lookup finds it with the same database */
+        $this->client->withDockerLookupResponse(
+            inspectResult: InspectResponseFixture::build(
+                hostname: 'shared-db',
+                environment: ['MYSQL_DATABASE=orders', 'MYSQL_ROOT_PASSWORD=root']
+            )
+        );
+
+        /** @When runIfNotExists is called */
+        $container->runIfNotExists();
+
+        /** @Then the setup over the network should be the only command that runs inside it */
+        self::assertSame(
+            [
+                implode(' ', [
+                    'docker exec shared-db env MYSQL_PWD=root mysql -uroot -h 127.0.0.1 -e',
+                    'CREATE DATABASE IF NOT EXISTS `orders`; FLUSH PRIVILEGES;'
+                ])
+            ],
+            array_slice($this->client->getExecutedCommandLines(), 1)
+        );
     }
 
     public function testRunIfNotExistsWhenEphemeralStorageThenServerStartsWithoutBinaryLog(): void
@@ -1606,6 +1760,121 @@ final class MySQLDockerContainerTest extends TestCase
         }
     }
 
+    public function testRunIfNotExistsWhenReusedWithAnotherDatabaseThenItIsCreatedForItsUser(): void
+    {
+        /** @Given a MySQL container whose names need escaping */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withName(name: 'shared-db')
+            ->withDatabase(database: 'bill_`ing')
+            ->withPassword(password: "se'cret")
+            ->withUsername(user: "o'app")
+            ->withGrantedHosts(hosts: ['%'])
+            ->withRootPassword(rootPassword: 'ignored');
+
+        /** @And the lookup finds a container started with another database and another root password */
+        $this->client->withDockerLookupResponse(
+            inspectResult: InspectResponseFixture::build(
+                hostname: 'shared-db',
+                environment: ['MYSQL_DATABASE=orders', 'MYSQL_ROOT_PASSWORD=root']
+            )
+        );
+
+        /** @When runIfNotExists is called */
+        $container->runIfNotExists();
+
+        /** @Then its own database should be created, and its own user should receive access to it */
+        self::assertSame(
+            [
+                'docker',
+                'exec',
+                'shared-db',
+                'env',
+                'MYSQL_PWD=root',
+                'mysql',
+                '-uroot',
+                '-h',
+                '127.0.0.1',
+                '-e',
+                implode(' ', [
+                    'CREATE DATABASE IF NOT EXISTS `bill_``ing`;',
+                    "CREATE USER IF NOT EXISTS 'o''app'@'%' IDENTIFIED BY 'se''cret';",
+                    "GRANT ALL ON `bill\_``ing`.* TO 'o''app'@'%';",
+                    "CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED BY 'root';",
+                    "GRANT ALL PRIVILEGES ON *.* TO 'root'@'%' WITH GRANT OPTION;",
+                    'FLUSH PRIVILEGES;'
+                ])
+            ],
+            array_last($this->client->getExecutedArguments())
+        );
+    }
+
+    public function testRunIfNotExistsWhenTheDatabaseHasWildcardsThenAccessIsGrantedToItAlone(): void
+    {
+        /** @Given a MySQL container whose database is named with the wildcards of a grant */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withName(name: 'shared-db')
+            ->withDatabase(database: 'a%b_c')
+            ->withPassword(password: 'secret')
+            ->withUsername(user: 'app');
+
+        /** @And the lookup finds a container started with another database */
+        $this->client->withDockerLookupResponse(
+            inspectResult: InspectResponseFixture::build(
+                hostname: 'shared-db',
+                environment: ['MYSQL_DATABASE=orders', 'MYSQL_ROOT_PASSWORD=root']
+            )
+        );
+
+        /** @When runIfNotExists is called */
+        $container->runIfNotExists();
+
+        /** @Then the wildcards should be escaped in the grant and nowhere else */
+        self::assertSame(
+            implode(' ', [
+                'CREATE DATABASE IF NOT EXISTS `a%b_c`;',
+                "CREATE USER IF NOT EXISTS 'app'@'%' IDENTIFIED BY 'secret';",
+                "GRANT ALL ON `a\%b\_c`.* TO 'app'@'%';",
+                'FLUSH PRIVILEGES;'
+            ]),
+            array_last((array)array_last($this->client->getExecutedArguments()))
+        );
+    }
+
+    public function testRunIfNotExistsWhenTheNetworkRefusesTheSetupThenItRunsOnceMySQLIsReady(): void
+    {
+        /** @Given a MySQL container that another process has just started */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withName(name: 'shared-db')
+            ->withDatabase(database: 'orders')
+            ->withRootPassword(rootPassword: 'root');
+
+        /** @And the lookup finds it */
+        $this->client->withDockerLookupResponse(
+            inspectResult: InspectResponseFixture::build(
+                hostname: 'shared-db',
+                environment: ['MYSQL_DATABASE=orders', 'MYSQL_ROOT_PASSWORD=root']
+            )
+        );
+
+        /** @And MySQL does not accept connections over the network yet */
+        $this->client->withDockerExecuteResponse(output: "Can't connect to MySQL server", isSuccessful: false);
+
+        /** @When runIfNotExists is called */
+        $container->runIfNotExists();
+
+        /** @Then MySQL should be pinged, and then set up through its socket */
+        self::assertSame(
+            [
+                'docker exec shared-db env MYSQL_PWD=root mysqladmin ping -h 127.0.0.1',
+                implode(' ', [
+                    'docker exec shared-db env MYSQL_PWD=root mysql -uroot -e',
+                    'CREATE DATABASE IF NOT EXISTS `orders`; FLUSH PRIVILEGES;'
+                ])
+            ],
+            array_slice($this->client->getExecutedCommandLines(), 2)
+        );
+    }
+
     public function testRunWhenEphemeralStorageAndCommandsThenServerArgumentsFollowTheCommands(): void
     {
         /** @Given a MySQL container with ephemeral storage */
@@ -1636,6 +1905,35 @@ final class MySQLDockerContainerTest extends TestCase
             ['mysql:8.4', 'mysqld', '--character-set-server=utf8mb4', '--skip-log-bin'],
             array_slice($this->client->getExecutedArguments()[0], -4)
         );
+    }
+
+    public function testRunIfNotExistsWhenTheSetupOverTheNetworkIsInterruptedThenMySQLIsAwaited(): void
+    {
+        /** @Given a MySQL container that another process has just started */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withName(name: 'shared-db')
+            ->withDatabase(database: 'orders')
+            ->withRootPassword(rootPassword: 'root');
+
+        /** @And the lookup finds it */
+        $this->client->withDockerLookupResponse(
+            inspectResult: InspectResponseFixture::build(
+                hostname: 'shared-db',
+                environment: ['MYSQL_DATABASE=orders', 'MYSQL_ROOT_PASSWORD=root']
+            )
+        );
+
+        /** @And the first command inside it cannot run */
+        $this->client->withDockerExecuteException(
+            exception: DockerCommandExecutionFailed::from(reason: 'timed out', command: 'docker exec')
+        );
+
+        /** @When runIfNotExists is called */
+        $started = $container->runIfNotExists();
+
+        /** @Then the container should be handed over after the ping and the setup */
+        self::assertSame('shared-db', $started->getName());
+        self::assertCount(4, $this->client->getExecutedCommandLines());
     }
 
     public function testRunWhenGrantedHostsAreConfiguredWithoutDatabaseThenMySQLContainerStarts(): void
@@ -1753,12 +2051,29 @@ final class MySQLDockerContainerTest extends TestCase
         );
     }
 
+    public static function databasesDataProvider(): array
+    {
+        return [
+            'None'         => ['defined' => '', 'url' => 'jdbc:mysql://shared-db:3306/orders'],
+            'The same one' => ['defined' => 'orders', 'url' => 'jdbc:mysql://shared-db:3306/orders'],
+            'Another one'  => ['defined' => 'billing', 'url' => 'jdbc:mysql://shared-db:3306/billing']
+        ];
+    }
+
     public static function passwordsDataProvider(): array
     {
         return [
             'Plain'                 => ['password' => 'hunter2'],
             'With a quote'          => ['password' => "hunter'2"],
             'Ending in a backslash' => ['password' => 'hunter2\\']
+        ];
+    }
+
+    public static function incompleteUsersDataProvider(): array
+    {
+        return [
+            'Without a password' => ['key' => 'MYSQL_USER'],
+            'Without a user'     => ['key' => 'MYSQL_PASSWORD']
         ];
     }
 }

@@ -7,7 +7,6 @@ namespace TinyBlocks\DockerContainer\Internal\Containers;
 use TinyBlocks\DockerContainer\DockerClient;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\Internal\Client\StrictExecutor;
-use TinyBlocks\DockerContainer\Internal\Commands\DockerRemove;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerStart;
 
 final readonly class ContainerStartAttempt
@@ -23,7 +22,7 @@ final readonly class ContainerStartAttempt
 
             return null;
         } catch (DockerCommandExecutionFailed $failure) {
-            $this->client->execute(command: DockerRemove::from(id: $id));
+            new LeftoverContainers(client: $this->client)->remove(id: $id);
 
             return $failure;
         }

@@ -6,13 +6,11 @@ namespace TinyBlocks\DockerContainer\Internal\Commands;
 
 use TinyBlocks\DockerContainer\DockerCommandWithTimeout;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\ContainerDefinition;
-use TinyBlocks\DockerContainer\Internal\Containers\Run;
+use TinyBlocks\DockerContainer\Internal\Containers\Label;
 use TinyBlocks\Time\Duration;
 
 final readonly class DockerCreate implements DockerCommandWithTimeout
 {
-    public const string MANAGED_LABEL = 'tiny-blocks.docker-container=true';
-
     private function __construct(private array $commands, private ContainerDefinition $definition)
     {
     }
@@ -34,15 +32,17 @@ final readonly class DockerCreate implements DockerCommandWithTimeout
         return [
             'docker',
             'create',
-            ...$this->definition->user->toArguments(),
+            ...$this->definition->toOverridableArguments(),
             '--name',
             $name,
             '--hostname',
             $name,
             '--label',
-            self::MANAGED_LABEL,
+            Label::MANAGED->toString(),
             '--label',
-            Run::current()->label(),
+            Label::RUN->toString(),
+            '--label',
+            Label::RUNNER->toString(),
             ...$this->definition->toArguments(),
             $this->definition->image->name,
             ...$this->commands

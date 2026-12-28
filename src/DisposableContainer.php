@@ -15,12 +15,16 @@ interface DisposableContainer extends ContainerStarted
      * Forcefully removes the container and its anonymous volumes, then prunes the unused networks created by the
      * library.
      *
-     * @throws DockerCommandExecutionFailed If a removal command cannot run.
+     * <p>A container that is already gone counts as removed.</p>
+     *
+     * @throws DockerCommandExecutionFailed If the container cannot be removed.
      */
     public function remove(): void;
 
     /**
      * Registers the container to be removed when the PHP process exits.
+     *
+     * <p>A removal that fails then is written to the error log of PHP, and stops no other shutdown function.</p>
      */
     public function stopOnShutdown(): void;
 }

@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit;
+namespace Test\TinyBlocks\DockerContainer\Unit;
 
-use Test\Models\InspectResponseFixture;
+use Test\TinyBlocks\DockerContainer\Models\InspectResponseFixture;
 use TinyBlocks\DockerContainer\DisposableContainer;
 use TinyBlocks\DockerContainer\InspectableContainer;
 use TinyBlocks\DockerContainer\MySQL\MySQLContainerStarted;

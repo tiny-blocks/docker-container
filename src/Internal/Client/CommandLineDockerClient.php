@@ -8,6 +8,7 @@ use Symfony\Component\Process\Process;
 use TinyBlocks\DockerContainer\DockerCommand;
 use TinyBlocks\DockerContainer\DockerCommandWithTimeout;
 use TinyBlocks\DockerContainer\ExecutionCompleted;
+use TinyBlocks\DockerContainer\Internal\Commands\DockerLastLogs;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerLogs;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerLogsFollowed;
 use TinyBlocks\DockerContainer\Internal\Containers\ContainerId;
@@ -15,7 +16,6 @@ use TinyBlocks\Time\Duration;
 
 final readonly class CommandLineDockerClient implements LogReadingClient
 {
-    private const string MERGED_LOGS = 'docker logs "${:CONTAINER}" 2>&1';
     private const int DEFAULT_TIMEOUT_IN_SECONDS = 60;
 
     public function execute(DockerCommand $command): ExecutionCompleted
@@ -36,6 +36,14 @@ final readonly class CommandLineDockerClient implements LogReadingClient
         return ProcessStream::open(command: DockerLogsFollowed::from(id: $id));
     }
 
+    public function readLastLogs(ContainerId $id): ExecutionCompleted
+    {
+        return $this->readLastLogsWithTimeout(
+            id: $id,
+            timeout: Duration::fromSeconds(seconds: self::DEFAULT_TIMEOUT_IN_SECONDS)
+        );
+    }
+
     public function executeWithTimeout(DockerCommandWithTimeout $command): ExecutionCompleted
     {
         $process = new Process(command: $command->toArguments(), timeout: $command->timeout()->toSeconds());
@@ -45,12 +53,11 @@ final readonly class CommandLineDockerClient implements LogReadingClient
 
     public function readLogsWithTimeout(ContainerId $id, Duration $timeout): ExecutionCompleted
     {
-        $process = Process::fromShellCommandline(
-            command: self::MERGED_LOGS,
-            env: ['CONTAINER' => $id->value],
-            timeout: $timeout->toSeconds()
-        );
+        return new MergedCommandLine(command: DockerLogs::from(id: $id), timeout: $timeout)->run();
+    }
 
-        return new CommandLine(command: DockerLogs::from(id: $id), process: $process)->run();
+    public function readLastLogsWithTimeout(ContainerId $id, Duration $timeout): ExecutionCompleted
+    {
+        return new MergedCommandLine(command: DockerLastLogs::from(id: $id), timeout: $timeout)->run();
     }
 }

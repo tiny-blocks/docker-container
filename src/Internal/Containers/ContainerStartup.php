@@ -5,27 +5,31 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer\Internal\Containers;
 
 use Throwable;
-use TinyBlocks\DockerContainer\DockerClient;
-use TinyBlocks\DockerContainer\Internal\Commands\DockerRemove;
+use TinyBlocks\DockerContainer\ContainerStarted;
+use TinyBlocks\DockerContainer\Internal\Client\LogReadingClient;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\ContainerDefinition;
 
 final readonly class ContainerStartup
 {
     public function __construct(
         private ContainerWaits $waits,
-        private DockerClient $client,
+        private LogReadingClient $client,
         private ContainerDefinition $definition
     ) {
     }
 
     public function start(array $commands): Started
     {
+        $this->waitBeforeRun();
         $id = $this->launch(commands: $commands);
 
         try {
-            return $this->handOver(id: $id);
+            $containerStarted = $this->handOver(id: $id);
+            $this->waitUntilReady(containerStarted: $containerStarted);
+
+            return $containerStarted;
         } catch (Throwable $failure) {
-            $this->client->execute(command: DockerRemove::from(id: $id));
+            new LeftoverContainers(client: $this->client)->remove(id: $id);
 
             throw $failure;
         }
@@ -33,8 +37,6 @@ final readonly class ContainerStartup
 
     public function launch(array $commands): ContainerId
     {
-        $this->waits->waitBeforeRun();
-
         return new ContainerLauncher(client: $this->client)->start(commands: $commands, definition: $this->definition);
     }
 
@@ -44,5 +46,15 @@ final readonly class ContainerStartup
         $this->waits->waitAfterStarted(containerStarted: $containerStarted);
 
         return $containerStarted;
+    }
+
+    public function waitBeforeRun(): void
+    {
+        $this->waits->waitBeforeRun();
+    }
+
+    public function waitUntilReady(ContainerStarted $containerStarted): void
+    {
+        $this->waits->waitUntilReady(containerStarted: $containerStarted);
     }
 }

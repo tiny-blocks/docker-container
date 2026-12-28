@@ -41,8 +41,8 @@ final readonly class ProcessStream implements CommandStream
 
     public function complete(): ExecutionCompleted
     {
-        $successful = is_resource($this->process) && proc_close($this->process) === 0;
+        $exitCode = is_resource($this->process) ? proc_close($this->process) : null;
 
-        return new Execution(output: (string)file_get_contents($this->path), successful: $successful);
+        return new Execution(output: (string)file_get_contents($this->path), exitCode: $exitCode);
     }
 }

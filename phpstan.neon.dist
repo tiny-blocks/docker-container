@@ -5,11 +5,6 @@ parameters:
         - tests
     tmpDir: reports/phpstan
     ignoreErrors:
-        # tiny-blocks/collection generics carry a mixed TValue on Internal command and definition types.
-        - identifier: missingType.generics
-          paths:
-              - src/Internal/Containers/ContainerWaits.php
-              - src/Internal/Containers/Definitions/ContainerDefinition.php
         # Internal collaborators take raw config arrays at the boundary, where PHPDoc is prohibited.
         - identifier: missingType.iterableValue
           paths:
@@ -32,7 +27,9 @@ parameters:
               - src/Internal/Containers/Drivers/Flyway/FlywaySchemas.php
               - src/Internal/Containers/Drivers/Flyway/FlywaySettings.php
               - src/Internal/Containers/Drivers/Flyway/FlywaySource.php
-              - src/Internal/Containers/Drivers/MySQL/MySQLCommands.php
+              - src/Internal/Containers/Drivers/MySQL/DatabaseSetup.php
+              - src/Internal/Containers/Drivers/MySQL/DatabaseDefinition.php
+              - src/Internal/Containers/Drivers/MySQL/ServerEndpoint.php
               - src/Internal/Containers/Environment/EnvironmentVariables.php
               - src/Waits/Conditions/CommandSuccessful.php
         # Internal command builders return argument lists assembled from collection mixed values.
@@ -42,23 +39,24 @@ parameters:
               - src/Internal/Commands/DockerExecute.php
               - src/Internal/Commands/DockerCreate.php
               - src/Internal/Containers/Address/Ports.php
+        # toArguments() merges the options of every kind, while Collection::merge() takes only the element type it began with.
+        - message: '~Collection<[^>]+Entrypoint>::(merge|add)\(\) expects~'
+          path: src/Internal/Containers/Definitions/ContainerDefinition.php
         # Collection each/reduce pass concrete closures against the mixed-typed variadic API.
         - identifier: argument.type
           paths:
-              - src/Internal/Containers/ContainerLauncher.php
-              - src/Internal/Containers/ContainerWaits.php
-              - src/Internal/Containers/OwnedContainers.php
+              - src/Internal/Containers/LeftoverContainers.php
               - src/Internal/Containers/Address/Ports.php
               - src/Internal/Containers/Address/PublishedPorts.php
-              - src/Internal/Containers/Definitions/ContainerDefinition.php
-        # docker inspect json_decode and sprintf feed mixed values across the system boundary.
+        # docker inspect json_decode feeds mixed values across the system boundary.
         - identifier: argument.type
-          paths:
-              - src/Internal/Containers/ContainerInspection.php
-              - src/Internal/Containers/Drivers/MySQL/MySQLCommands.php
-        # MySQLCommands assembles the setup argument list as a raw array, where PHPDoc is prohibited.
+          path: src/Internal/Containers/ContainerInspection.php
+        # DatabaseSetup assembles the setup argument list as a raw array, where PHPDoc is prohibited.
         - identifier: argument.type
-          path: src/Internal/Containers/Drivers/MySQL/MySQLStartup.php
+          path: src/Internal/Containers/Drivers/MySQL/DatabaseSetup.php
+        # DatabaseDefinition reduces the raw list of granted hosts, where PHPDoc is prohibited.
+        - identifier: argument.type
+          path: src/Internal/Containers/Drivers/MySQL/DatabaseDefinition.php
         # FlywaySettings applies its raw settings map, whose values phpstan reads as mixed, where PHPDoc is prohibited.
         - identifier: argument.type
           path: src/Internal/Containers/Drivers/Flyway/FlywaySettings.php

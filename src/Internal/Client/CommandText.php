@@ -6,8 +6,9 @@ namespace TinyBlocks\DockerContainer\Internal\Client;
 
 final readonly class CommandText
 {
+    private const array ESCAPES = ["'" => "'\\''", "\0" => '\0'];
     private const array REDACTIONS = [
-        '/^([^\s=\-][^\s=]*)=.*$/Ds'                                                          => '$1=***',
+        '/^((?:--[^\s=]++=)?[^\s=\-][^\s=]*)=.*$/Ds'                                      => '$1=***',
         '/(IDENTIFIED\s++(?:WITH\s++\S++\s++)?BY\s++)\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'/is' => '$1\'***\''
     ];
 
@@ -23,7 +24,13 @@ final readonly class CommandText
     public function toString(): string
     {
         $redacted = preg_replace(array_keys(self::REDACTIONS), array_values(self::REDACTIONS), $this->arguments);
+        $template = "'%s'";
+        $quoted = array_map(
+            static fn(string $argument): string => sprintf($template, strtr($argument, self::ESCAPES)),
+            $redacted
+        );
+        $printable = htmlspecialchars(implode(' ', $quoted), (ENT_NOQUOTES | ENT_SUBSTITUTE), 'UTF-8');
 
-        return implode(' ', array_map('escapeshellarg', $redacted));
+        return htmlspecialchars_decode($printable, ENT_NOQUOTES);
     }
 }

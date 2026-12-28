@@ -6,6 +6,7 @@ namespace TinyBlocks\DockerContainer\Exceptions;
 
 use RuntimeException;
 use Throwable;
+use TinyBlocks\DockerContainer\Internal\Client\OutputTail;
 use TinyBlocks\Time\Duration;
 
 /**
@@ -39,6 +40,31 @@ final class ContainerWaitTimeout extends RuntimeException
         $template = 'Container <%s> stayed <%s>, so it cannot be reused. Remove it if nothing is starting it.';
 
         return new ContainerWaitTimeout(message: sprintf($template, $name, $status));
+    }
+
+    /**
+     * Creates a ContainerWaitTimeout for a running container whose readiness condition did not hold within the timeout.
+     *
+     * @param string $logs The logs the container wrote so far, of which the message carries the last lines.
+     * @param string $name The name of the container that was not ready.
+     * @param Duration $timeout The timeout that elapsed.
+     * @return ContainerWaitTimeout The created exception.
+     */
+    public static function forContainer(string $logs, string $name, Duration $timeout): ContainerWaitTimeout
+    {
+        $lines = OutputTail::from(output: $logs)->toString();
+        $template = $lines === ''
+            ? '%s No log lines were read from container <%s>.'
+            : '%s Last log lines of container <%s>: <%s>.';
+
+        return new ContainerWaitTimeout(
+            message: sprintf(
+                $template,
+                ContainerWaitTimeout::forReadiness(timeout: $timeout)->getMessage(),
+                $name,
+                $lines
+            )
+        );
     }
 
     /**

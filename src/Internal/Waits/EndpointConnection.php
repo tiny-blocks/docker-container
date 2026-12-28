@@ -9,7 +9,7 @@ final readonly class EndpointConnection
     private const int RESPONSE_TIMEOUT_IN_SECONDS = 5;
     private const int GREETING_TIMEOUT_IN_MICROSECONDS = 100_000;
 
-    public function __construct(private string $host, private mixed $stream)
+    public function __construct(private mixed $stream, private string $authority)
     {
     }
 
@@ -33,7 +33,7 @@ final readonly class EndpointConnection
 
         $template = "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n";
         stream_set_timeout($this->stream, self::RESPONSE_TIMEOUT_IN_SECONDS);
-        @fwrite($this->stream, sprintf($template, $path, $this->host));
+        @fwrite($this->stream, sprintf($template, $path, $this->authority));
 
         return (string)@fgets($this->stream);
     }

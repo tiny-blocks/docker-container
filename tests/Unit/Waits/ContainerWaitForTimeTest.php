@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit\Waits;
+namespace Test\TinyBlocks\DockerContainer\Unit\Waits;
 
 use PHPUnit\Framework\TestCase;
-use Test\Unit\ClockMock;
+use Test\TinyBlocks\DockerContainer\Unit\ClockMock;
 use TinyBlocks\DockerContainer\ContainerStarted;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitForTime;
 use TinyBlocks\Time\Duration;

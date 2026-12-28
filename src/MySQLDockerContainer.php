@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer;
 
 use Throwable;
+use TinyBlocks\DockerContainer\Exceptions\ContainerIdEmpty;
+use TinyBlocks\DockerContainer\Exceptions\ContainerIdTooShort;
 use TinyBlocks\DockerContainer\Exceptions\ContainerNotReusable;
 use TinyBlocks\DockerContainer\Exceptions\ContainerStoppedUnexpectedly;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
@@ -14,6 +16,7 @@ use TinyBlocks\DockerContainer\Internal\Client\CommandLineDockerClient;
 use TinyBlocks\DockerContainer\Internal\Containers\Drivers\MySQL\MySQLShared;
 use TinyBlocks\DockerContainer\Internal\Containers\Drivers\MySQL\MySQLStarted;
 use TinyBlocks\DockerContainer\Internal\Containers\Drivers\MySQL\MySQLStartup;
+use TinyBlocks\DockerContainer\Internal\Containers\UnattendedRemoval;
 use TinyBlocks\DockerContainer\MySQL\MySQLContainerStarted;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitBeforeStarted;
 use TinyBlocks\Time\Duration;
@@ -61,6 +64,8 @@ final readonly class MySQLDockerContainer
      * @param array<int, string> $commands The arguments passed to the MySQL server on startup.
      * @return DisposableContainer&InspectableContainer&MySQLContainerStarted The started container, owned by this
      *                                                                        process and ready for connections.
+     * @throws ContainerIdEmpty If the client reports an empty container ID.
+     * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
      * @throws ContainerStoppedUnexpectedly If the container stops before MySQL accepts connections.
      * @throws DockerCommandExecutionFailed If a Docker command fails, or MySQL rejects the database setup.
      * @throws ContainerWaitTimeout If MySQL does not accept connections within the readiness timeout.
@@ -73,12 +78,15 @@ final readonly class MySQLDockerContainer
         try {
             $this->startup->complete(containerStarted: $containerStarted);
         } catch (Throwable $failure) {
-            $containerStarted->remove();
+            new UnattendedRemoval(container: $containerStarted)->remove();
 
             throw $failure;
         }
 
-        return MySQLStarted::from(containerStarted: $containerStarted);
+        return MySQLStarted::from(
+            jdbcUrl: $this->startup->jdbcUrlOf(containerStarted: $containerStarted),
+            containerStarted: $containerStarted
+        );
     }
 
     /**
@@ -86,7 +94,7 @@ final readonly class MySQLDockerContainer
      *
      * <p>The name identifies the container that runIfNotExists() shares among processes.</p>
      *
-     * @param string $name The container name.
+     * @param string $name The container name, or an empty string for a unique generated one.
      * @return MySQLDockerContainer The copy with the new name.
      */
     public function withName(string $name): MySQLDockerContainer
@@ -157,9 +165,15 @@ final readonly class MySQLDockerContainer
      * wait and the database setup run for a reused container too, so a container another process has just
      * started is handed over only once it is ready. The setup statements are idempotent.</p>
      *
+     * <p>The database of this definition is created in a container started with another one too, and the user of
+     * this definition receives access to it. getJdbcUrl() then points to the database of this definition. The root
+     * password stays the one of the running container.</p>
+     *
      * @param array<int, string> $commands The arguments passed to a new MySQL server on startup.
      * @return InspectableContainer&MySQLContainerStarted&SharedContainer The existing or newly started container,
      *                                                                    ready for connections.
+     * @throws ContainerIdEmpty If the client reports an empty container ID.
+     * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
      * @throws ContainerNotReusable If a container with the same name exists but is stopped or paused.
      * @throws ContainerStoppedUnexpectedly If the container stops before MySQL accepts connections.
      * @throws DockerCommandExecutionFailed If a Docker command fails, or MySQL rejects the database setup.
@@ -171,9 +185,12 @@ final readonly class MySQLDockerContainer
         $containerStarted = $this->container->runIfNotExists(
             commands: $this->startup->commandsFor(commands: $commands)
         );
-        $this->startup->complete(containerStarted: $containerStarted);
+        $this->startup->join(containerStarted: $containerStarted);
 
-        return MySQLShared::from(containerStarted: $containerStarted);
+        return MySQLShared::from(
+            jdbcUrl: $this->startup->jdbcUrlOf(containerStarted: $containerStarted),
+            containerStarted: $containerStarted
+        );
     }
 
     /**
@@ -219,7 +236,28 @@ final readonly class MySQLDockerContainer
     }
 
     /**
+     * Returns a copy of the MySQLDockerContainer with an option of <code>docker create</code> added.
+     *
+     * <p>It is for an option without a method of its own, such as <code>platform</code>, <code>label</code> or
+     * <code>shm-size</code>. An option that takes no value, such as <code>init</code>, receives <code>true</code>. For
+     * the name, the networks, the ports, the volumes, the environment variables and the automatic removal, the methods
+     * of this class are the way.</p>
+     *
+     * @param string $name The long name of the option, without the dashes (e.g., "platform").
+     * @param string $value The value of the option (e.g., "linux/amd64").
+     * @return MySQLDockerContainer The copy with the added option.
+     */
+    public function withCreateOption(string $name, string $value): MySQLDockerContainer
+    {
+        return clone($this, ['container' => $this->container->withCreateOption(name: $name, value: $value)]);
+    }
+
+    /**
      * Returns a copy of the MySQLDockerContainer with the hosts root is granted access from replaced.
+     *
+     * <p>Each host adds an account of root and closes nothing, because the official image already accepts root from any
+     * host. Only when <code>MYSQL_ROOT_HOST</code> is <code>localhost</code> do these hosts become the ones root may
+     * connect from.</p>
      *
      * @param array<int, string> $hosts The host patterns (e.g., ["%", "172.%"]).
      * @return MySQLDockerContainer The copy with the new granted hosts.
@@ -283,7 +321,8 @@ final readonly class MySQLDockerContainer
      *
      * <p>The timeout bounds each file copied into the container, each command run inside it with
      * <code>executeAfterStarted()</code>, and every other Docker command that has no timeout of its own. Until it is
-     * set, the default timeout of the client applies, 60 seconds for the local docker executable.</p>
+     * set, the default timeout of the client applies, 60 seconds for the local docker executable. A command that
+     * reaches the timeout is given up, not ended, and may go on inside the container.</p>
      *
      * @param Duration $timeout The longest time each command may take.
      * @return MySQLDockerContainer The copy with the new command timeout.
@@ -298,7 +337,8 @@ final readonly class MySQLDockerContainer
      *
      * <p>The data directory is a tmpfs mount, so the data is discarded when the container stops, and the server runs
      * without the binary log, which would otherwise grow in that memory. Meant for test databases, never for data
-     * that must outlive the container.</p>
+     * that must outlive the container. The directory starts empty, so files that copyToContainer() puts there are not
+     * seen.</p>
      *
      * @return MySQLDockerContainer The copy with ephemeral storage.
      */
@@ -325,6 +365,21 @@ final readonly class MySQLDockerContainer
     }
 
     /**
+     * Returns a copy of the MySQLDockerContainer that starts without loading the names of the time zones.
+     *
+     * <p>A new data directory is then created in less time. Offsets, withTimezone() and <code>NOW()</code> work as
+     * before, while <code>SET time_zone</code> with a name fails and <code>CONVERT_TZ</code> with a name returns
+     * <code>NULL</code>, without an error. It changes nothing in a volume that already has data, nor in an image that
+     * does not read <code>MYSQL_INITDB_SKIP_TZINFO</code>.</p>
+     *
+     * @return MySQLDockerContainer The copy without the names of the time zones.
+     */
+    public function withoutTimezoneNames(): MySQLDockerContainer
+    {
+        return $this->withEnvironmentVariable(key: 'MYSQL_INITDB_SKIP_TZINFO', value: '1');
+    }
+
+    /**
      * Returns a copy of the MySQLDockerContainer with an environment variable added.
      *
      * @param string $key The environment variable name.
@@ -333,6 +388,9 @@ final readonly class MySQLDockerContainer
      */
     public function withEnvironmentVariable(string $key, string $value): MySQLDockerContainer
     {
-        return clone($this, ['container' => $this->container->withEnvironmentVariable(key: $key, value: $value)]);
+        return clone($this, [
+            'startup'   => $this->startup->withVariable(key: $key, value: $value),
+            'container' => $this->container->withEnvironmentVariable(key: $key, value: $value)
+        ]);
     }
 }

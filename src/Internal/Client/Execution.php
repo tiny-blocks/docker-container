@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer\Internal\Client;
 
 use Symfony\Component\Process\Process;
+use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\ExecutionCompleted;
 
 final readonly class Execution implements ExecutionCompleted
 {
-    public function __construct(private string $output, private bool $successful)
+    public function __construct(private string $output, private ?int $exitCode)
     {
     }
 
@@ -17,10 +18,17 @@ final readonly class Execution implements ExecutionCompleted
     {
         $output = $process->getOutput();
         $errorOutput = $process->getErrorOutput();
+        $isOutputMeaningful = $process->isSuccessful() || trim($errorOutput) === '';
 
-        return $process->isSuccessful() || trim($errorOutput) === ''
-            ? new Execution(output: $output, successful: $process->isSuccessful())
-            : new Execution(output: $errorOutput, successful: false);
+        return new Execution(
+            output: $isOutputMeaningful ? $output : $errorOutput,
+            exitCode: $process->getExitCode()
+        );
+    }
+
+    public static function neverCompleted(DockerCommandExecutionFailed $failure): Execution
+    {
+        return new Execution(output: $failure->getMessage(), exitCode: null);
     }
 
     public function getOutput(): string
@@ -30,6 +38,6 @@ final readonly class Execution implements ExecutionCompleted
 
     public function isSuccessful(): bool
     {
-        return $this->successful;
+        return $this->exitCode === 0;
     }
 }
