@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace TinyBlocks\DockerContainer\Internal\Containers;
 
-use TinyBlocks\DockerContainer\DockerClient;
+use TinyBlocks\DockerContainer\Internal\Client\LogReadingClient;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\ContainerDefinition;
 
 final readonly class ContainerSharing
 {
     public function __construct(
-        private DockerClient $client,
+        private LogReadingClient $client,
         private ContainerStartup $startup,
         private ContainerDefinition $definition
     ) {
@@ -22,8 +22,11 @@ final readonly class ContainerSharing
         $lookup = new ContainerLookup(client: $this->client);
         $existing = $lookup->byName(name: $name);
 
-        return is_null($existing)
+        $shared = is_null($existing)
             ? new SharedStart(name: $name, lookup: $lookup, startup: $this->startup)->startOrJoin(commands: $commands)
             : Shared::reused(containerStarted: $existing);
+        $this->startup->waitUntilReady(containerStarted: $shared);
+
+        return $shared;
     }
 }

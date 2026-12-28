@@ -20,9 +20,11 @@
         - [withTmpfsMount](#withtmpfsmount)
         - [withImageUser](#withimageuser)
         - [withoutAutoRemove](#withoutautoremove)
+        - [withCreateOption](#withcreateoption)
         - [withPullTimeout and withCommandTimeout](#withpulltimeout-and-withcommandtimeout)
     + [Waiting](#waiting)
         - [withWaitAfterStarted](#withwaitafterstarted)
+        - [withReadiness](#withreadiness)
         - [Conditions](#conditions)
         - [Custom conditions](#custom-conditions)
         - [withWaitBeforeRun](#withwaitbeforerun)
@@ -39,6 +41,7 @@
     + [MySQL](#mysql)
         - [Database and users](#database-and-users)
         - [withEphemeralStorage](#withephemeralstorage)
+        - [withoutTimezoneNames](#withouttimezonenames)
         - [withReadinessTimeout](#withreadinesstimeout)
         - [getJdbcUrl](#getjdbcurl)
     + [Flyway](#flyway)
@@ -109,8 +112,9 @@ echo fgets($connection); # +PONG
 Each short example below continues the last complete one above it.
 
 Every method that calls Docker raises `TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed` when the
-command fails, takes too long, or `docker` is missing. Its message shows `***` in place of the values of environment
-variables and of the MySQL passwords, so it can go to a log. What a container wrote is not masked.
+command fails, takes too long, or `docker` is missing. When their command fails, `stop` and `executeAfterStarted` return
+its result instead. The message shows `***` in place of the values of environment variables and of the MySQL passwords,
+so it can go to a log. What a container wrote and the commands that you pass are not masked.
 
 ### Running
 
@@ -280,6 +284,17 @@ a container stops, and remove the container yourself afterwards.
 $definition = $definition->withoutAutoRemove();
 ```
 
+#### withCreateOption
+
+Passes any other option of `docker create`, such as `platform`, `label`, or `shm-size`. Write its long name without the
+dashes, and `true` as the value of an option that takes none. Call it once for each option.
+
+```php
+$definition = $definition
+    ->withCreateOption(name: 'init', value: 'true')
+    ->withCreateOption(name: 'label', value: 'team=orders');
+```
+
 #### withPullTimeout and withCommandTimeout
 
 `withPullTimeout` limits the creation of the container, download of the image included, to 300 seconds by default.
@@ -297,7 +312,8 @@ Every timeout is a `Duration` of [tiny-blocks/time](https://github.com/tiny-bloc
 ### Waiting
 
 A container that started may not accept connections yet. Add one or more waits to the definition, and they apply in the
-order they were added. A container that [runIfNotExists](#runifnotexists) reuses is not waited for, except a MySQL one.
+order they were added. A container that [runIfNotExists](#runifnotexists) reuses is not waited for, except a MySQL one
+or with [withReadiness](#withreadiness).
 
 #### withWaitAfterStarted
 
@@ -327,6 +343,30 @@ $definition->run()->stopOnShutdown();
 Raises `ContainerWaitTimeout` when the time ends. Raises `ContainerStoppedUnexpectedly`, with the last lines of its
 logs, as soon as the container stops. When Docker removes the logs before they are read, the message tells you to use
 [withoutAutoRemove](#withoutautoremove).
+
+#### withReadiness
+
+Waits until a [condition](#conditions) holds, also when [runIfNotExists](#runifnotexists) reuses the container. Every
+process that shares it then receives it ready. Raises the same exceptions as
+[withWaitAfterStarted](#withwaitafterstarted), and a shared container is then left as it is.
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\DockerContainer\GenericDockerContainer;
+use TinyBlocks\DockerContainer\Waits\Conditions\CommandSuccessful;
+use TinyBlocks\Time\Duration;
+
+$cache = GenericDockerContainer::from(image: 'redis:8-alpine')
+    ->withName(name: 'orders-cache')
+    ->withReadiness(
+        timeout: Duration::fromSeconds(seconds: 10),
+        condition: CommandSuccessful::running(commands: ['redis-cli', 'ping'])
+    )
+    ->runIfNotExists();
+```
 
 #### Conditions
 
@@ -567,12 +607,15 @@ Raises `ContainerStoppedUnexpectedly` when MySQL stops while it starts, as it do
 | `withDatabase`                 | The database to create.                                                   |
 | `withRootPassword`             | The password of `root`. It is required.                                   |
 | `withUsername`, `withPassword` | Another user with access to the database, and its password. Set both.     |
-| `withGrantedHosts`             | The hosts from which `root` may connect. Without a list, `%` and `172.%`. |
+| `withGrantedHosts`             | More hosts for `root`. Without a list, `%` and `172.%`.                   |
 | `withTimezone`                 | The time zone, such as `America/Sao_Paulo`.                               |
 
 ```php
 $definition = $definition->withUsername(user: 'app')->withPassword(password: 'secret');
 ```
+
+`withGrantedHosts` closes nothing, since the image accepts `root` from any host. To restrict `root` to the hosts of the
+list, also set the variable `MYSQL_ROOT_HOST` to `localhost`.
 
 The values stay readable through [getEnvironmentVariables](#getenvironmentvariables), as `MYSQL_DATABASE`, `MYSQL_USER`,
 `MYSQL_PASSWORD`, and `MYSQL_ROOT_PASSWORD`.
@@ -581,6 +624,15 @@ The values stay readable through [getEnvironmentVariables](#getenvironmentvariab
 
 Keeps the data in memory and turns the binary log off. MySQL starts and writes faster, which suits tests. **The data is
 lost when the container stops.**
+
+#### withoutTimezoneNames
+
+Starts without loading the names of the time zones, which takes a few seconds. Offsets and `withTimezone` still work.
+**`CONVERT_TZ` with a name returns `NULL` without an error,** and `SET time_zone` with a name fails.
+
+```php
+$definition = $definition->withoutTimezoneNames();
+```
 
 #### withReadinessTimeout
 
@@ -713,6 +765,7 @@ use TinyBlocks\DockerContainer\MySQLDockerContainer;
 $database = sprintf('orders-database-%s', gethostname());
 
 putenv(sprintf('DATABASE_HOST=%s', $database));
+$_ENV['DATABASE_HOST'] = $database;
 
 $mySQL = MySQLDockerContainer::from(image: 'mysql:8.4')
     ->withName(name: $database)
@@ -817,9 +870,9 @@ parallel processes share, such as a database. What both return is also an `Inspe
 | In a container | When PHP ends    | When the container of PHP exits          |
 | On the host    | When PHP ends    | Nothing. They stay until you remove them |
 
-In a container, the library also starts a small `docker:cli` container for each PHP process. It waits for the container
-of PHP to exit, and then removes the containers that the process created and its networks that nothing uses. It finds
-the container of PHP by its host name. If you set one, use the name of the container.
+In a container, the library also starts one small `docker:cli` container. It waits for the container of PHP to exit, and
+then removes the containers that PHP created and its networks that nothing uses. It finds the container of PHP by its
+host name. If you set one, use the name of the container.
 
 On the host, find what is left by the label of the library:
 `docker ps --all --filter label=tiny-blocks.docker-container=true`.

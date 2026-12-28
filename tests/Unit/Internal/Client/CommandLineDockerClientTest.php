@@ -2,13 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit\Internal\Client;
+namespace Test\TinyBlocks\DockerContainer\Unit\Internal\Client;
 
+use Infection\StreamWrapper\IncludeInterceptor;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
-use Test\Models\InspectResponseFixture;
-use Test\Unit\CommandMock;
-use Test\Unit\CommandWithTimeoutMock;
-use Test\Unit\DockerExecutable;
+use Test\TinyBlocks\DockerContainer\Models\InspectResponseFixture;
+use Test\TinyBlocks\DockerContainer\Unit\CommandMock;
+use Test\TinyBlocks\DockerContainer\Unit\CommandWithTimeoutMock;
+use Test\TinyBlocks\DockerContainer\Unit\DockerExecutable;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\Internal\Client\CommandLineDockerClient;
 use TinyBlocks\DockerContainer\Internal\Containers\ContainerId;
@@ -69,6 +71,26 @@ final class CommandLineDockerClientTest extends TestCase
         self::assertStringContainsString('No such file or directory', $execution->getOutput());
     }
 
+    #[RunInSeparateProcess]
+    public function testFollowLogsWhenFilesAreInterceptedThenTheOutputIsRead(): void
+    {
+        /** @Given a docker executable that writes one line to each output */
+        DockerExecutable::replaceWith(script: 'echo ready; echo listening >&2');
+
+        /** @And a test tool that intercepts every file that PHP opens */
+        IncludeInterceptor::intercept(__FILE__, __FILE__);
+        IncludeInterceptor::enable();
+
+        /** @When the logs are followed to the end */
+        $execution = $this->client
+            ->followLogs(id: ContainerId::from(value: InspectResponseFixture::containerId()))
+            ->complete();
+
+        /** @Then both lines should be in the output, in the order they were written */
+        self::assertTrue($execution->isSuccessful());
+        self::assertSame("ready\nlistening\n", $execution->getOutput());
+    }
+
     public function testFollowLogsWhenCommandIsStillWritingThenTheStreamIsOpen(): void
     {
         /** @Given a docker executable that takes a while to end */
@@ -84,8 +106,8 @@ final class CommandLineDockerClientTest extends TestCase
 
     public function testFollowLogsWhenStreamIsClosedThenNoTemporaryFileIsLeftBehind(): void
     {
-        /** @Given the temporary files that exist before */
-        $before = glob(sprintf('%s/docker-container-*', sys_get_temp_dir()));
+        /** @Given the files that PHP holds open before, which it removes when they are closed */
+        $before = get_resources('stream');
 
         /** @And the logs being followed */
         $stream = $this->client->followLogs(id: ContainerId::from(value: InspectResponseFixture::containerId()));
@@ -93,8 +115,8 @@ final class CommandLineDockerClientTest extends TestCase
         /** @When the stream is closed */
         $stream->close();
 
-        /** @Then no other temporary file should exist */
-        self::assertSame($before, glob(sprintf('%s/docker-container-*', sys_get_temp_dir())));
+        /** @Then no other file should be open */
+        self::assertSame($before, get_resources('stream'));
     }
 
     public function testExecuteWhenFailureWritesOnlyToStandardOutputThenItIsReturned(): void
@@ -265,6 +287,24 @@ final class CommandLineDockerClientTest extends TestCase
         /** @Then the execution should carry the standard output only */
         self::assertTrue($execution->isSuccessful());
         self::assertSame("outcome\n", $execution->getOutput());
+    }
+
+    public function testReadLastLogsWithTimeoutWhenItElapsesThenTheFailureCarriesWhatWasWritten(): void
+    {
+        /** @Given a docker executable that writes some logs and then hangs */
+        DockerExecutable::replaceWith(script: 'echo booting >&2; exec sleep 5');
+
+        /** @Then the failure should name the command and carry the logs read so far */
+        $this->expectException(DockerCommandExecutionFailed::class);
+        $this->expectExceptionMessageMatches(
+            "/^Failed to execute command <'docker' 'logs' '--tail' '100' '6acae5967be0'> .*of 1 seconds.*<booting>\.$/"
+        );
+
+        /** @When the last logs are read within one second */
+        $this->client->readLastLogsWithTimeout(
+            id: ContainerId::from(value: InspectResponseFixture::containerId()),
+            timeout: Duration::fromSeconds(seconds: 1)
+        );
     }
 
     public function testExecuteWithTimeoutWhenCommandOutlastsTimeoutThenDockerCommandExecutionFailed(): void

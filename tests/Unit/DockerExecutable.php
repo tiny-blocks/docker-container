@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit;
+namespace Test\TinyBlocks\DockerContainer\Unit;
 
 final class DockerExecutable
 {
@@ -29,9 +29,18 @@ final class DockerExecutable
 
         putenv(sprintf('PATH=%s', DockerExecutable::$path));
         @unlink(sprintf('%s/docker.calls', DockerExecutable::$directory));
+        @unlink(sprintf('%s/docker.follower', DockerExecutable::$directory));
         unlink(sprintf('%s/docker', DockerExecutable::$directory));
         rmdir(DockerExecutable::$directory);
         DockerExecutable::$directory = '';
+    }
+
+    public static function followsLogs(): bool
+    {
+        $template = 'kill -0 "$(cat %s/docker.follower)" 2>/dev/null';
+        exec(sprintf($template, escapeshellarg(DockerExecutable::$directory)), $output, $exitCode);
+
+        return $exitCode === 0;
     }
 
     public static function replaceWith(string $script): void

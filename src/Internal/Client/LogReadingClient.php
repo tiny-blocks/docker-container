@@ -33,6 +33,17 @@ interface LogReadingClient extends DockerClient
     public function followLogs(ContainerId $id): CommandStream;
 
     /**
+     * Reads the last lines of the logs the container wrote so far, within the default timeout of the client.
+     *
+     * <p>A client written by a user answers with all of them.</p>
+     *
+     * @param ContainerId $id The container to read.
+     * @return ExecutionCompleted The outcome, carrying the last lines at least.
+     * @throws DockerCommandExecutionFailed If the command cannot run.
+     */
+    public function readLastLogs(ContainerId $id): ExecutionCompleted;
+
+    /**
      * Reads the logs the container wrote so far, within the given timeout.
      *
      * @param ContainerId $id The container to read.
@@ -41,4 +52,14 @@ interface LogReadingClient extends DockerClient
      * @throws DockerCommandExecutionFailed If the command cannot run, or exceeds the timeout.
      */
     public function readLogsWithTimeout(ContainerId $id, Duration $timeout): ExecutionCompleted;
+
+    /**
+     * Reads the last lines of the logs the container wrote so far, within the given timeout.
+     *
+     * @param ContainerId $id The container to read.
+     * @param Duration $timeout The longest time the command may take.
+     * @return ExecutionCompleted The outcome, carrying the last lines at least.
+     * @throws DockerCommandExecutionFailed If the command cannot run, or exceeds the timeout.
+     */
+    public function readLastLogsWithTimeout(ContainerId $id, Duration $timeout): ExecutionCompleted;
 }

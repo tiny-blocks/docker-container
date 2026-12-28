@@ -9,7 +9,6 @@ use TinyBlocks\DockerContainer\Exceptions\ContainerExitUnsuccessful;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\ExecutionCompleted;
-use TinyBlocks\DockerContainer\Internal\Commands\DockerRemove;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerStartAttached;
 use TinyBlocks\Time\Duration;
 
@@ -19,7 +18,7 @@ final readonly class OneShotAttempt
     {
     }
 
-    public function run(ContainerId $id, bool $retryable): ?ExecutionCompleted
+    public function run(ContainerId $id, StartAttempts $attempts): ?ExecutionCompleted
     {
         try {
             $execution = $this->client->executeWithTimeout(
@@ -30,7 +29,10 @@ final readonly class OneShotAttempt
                 return $execution;
             }
 
-            if ($retryable && new ContainerLookup(client: $this->client)->wasNeverStarted(id: $id)) {
+            if (
+                $attempts->areLeft()
+                && new ContainerInspector(client: $this->client)->statusOf(id: $id)->wasNeverStarted()
+            ) {
                 return null;
             }
 
@@ -39,7 +41,7 @@ final readonly class OneShotAttempt
             throw ContainerWaitTimeout::forExit(name: $this->name->value, timeout: $this->timeout)
                 ->causedBy(cause: $failure);
         } finally {
-            $this->client->execute(command: DockerRemove::from(id: $id));
+            new LeftoverContainers(client: $this->client)->remove(id: $id);
         }
     }
 }

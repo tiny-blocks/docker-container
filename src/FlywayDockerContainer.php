@@ -5,11 +5,17 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer;
 
 use TinyBlocks\DockerContainer\Exceptions\ContainerExitUnsuccessful;
+use TinyBlocks\DockerContainer\Exceptions\ContainerIdEmpty;
+use TinyBlocks\DockerContainer\Exceptions\ContainerIdTooShort;
+use TinyBlocks\DockerContainer\Exceptions\ContainerNotReusable;
+use TinyBlocks\DockerContainer\Exceptions\ContainerStoppedUnexpectedly;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\Exceptions\ImageNameEmpty;
 use TinyBlocks\DockerContainer\Exceptions\SchemaListEmpty;
 use TinyBlocks\DockerContainer\Internal\Client\CommandLineDockerClient;
+use TinyBlocks\DockerContainer\Internal\Client\LogReadingClient;
+use TinyBlocks\DockerContainer\Internal\Client\RequestedLogs;
 use TinyBlocks\DockerContainer\Internal\Client\TimeBoundClient;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\ContainerDefinition;
 use TinyBlocks\DockerContainer\Internal\Containers\Drivers\Flyway\FlywaySchemas;
@@ -30,7 +36,7 @@ final readonly class FlywayDockerContainer
     private const int DEFAULT_TIMEOUT_IN_SECONDS = 120;
 
     private function __construct(
-        private DockerClient $client,
+        private LogReadingClient $client,
         private Duration $timeout,
         private FlywaySettings $settings,
         private ContainerDefinition $definition
@@ -51,7 +57,7 @@ final readonly class FlywayDockerContainer
         DockerClient $client = new CommandLineDockerClient()
     ): FlywayDockerContainer {
         return new FlywayDockerContainer(
-            client: $client,
+            client: RequestedLogs::from(client: $client),
             timeout: Duration::fromSeconds(seconds: self::DEFAULT_TIMEOUT_IN_SECONDS),
             settings: FlywaySettings::create(),
             definition: ContainerDefinition::create(image: $image)
@@ -62,6 +68,10 @@ final readonly class FlywayDockerContainer
      * Runs the Flyway repair command and blocks until Flyway exits.
      *
      * @return ExecutionCompleted The successful outcome, carrying the Flyway output.
+     * @throws ContainerIdEmpty If the client reports an empty container ID.
+     * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
+     * @throws ContainerNotReusable If the container of the MySQL source exists but is stopped or paused.
+     * @throws ContainerStoppedUnexpectedly If the MySQL source stops before it accepts connections.
      * @throws DockerCommandExecutionFailed If a Docker command fails.
      * @throws ContainerWaitTimeout If the MySQL source is not ready or Flyway does not exit within the timeout.
      * @throws ContainerExitUnsuccessful If Flyway exits with a non-zero status, carrying the Flyway error output.
@@ -79,6 +89,10 @@ final readonly class FlywayDockerContainer
      * Runs the Flyway migrate command and blocks until Flyway exits.
      *
      * @return ExecutionCompleted The successful outcome, carrying the Flyway output.
+     * @throws ContainerIdEmpty If the client reports an empty container ID.
+     * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
+     * @throws ContainerNotReusable If the container of the MySQL source exists but is stopped or paused.
+     * @throws ContainerStoppedUnexpectedly If the MySQL source stops before it accepts connections.
      * @throws DockerCommandExecutionFailed If a Docker command fails.
      * @throws ContainerWaitTimeout If the MySQL source is not ready or Flyway does not exit within the timeout.
      * @throws ContainerExitUnsuccessful If Flyway exits with a non-zero status, carrying the Flyway error output.
@@ -96,6 +110,10 @@ final readonly class FlywayDockerContainer
      * Runs the Flyway validate command and blocks until Flyway exits.
      *
      * @return ExecutionCompleted The successful outcome, carrying the Flyway output.
+     * @throws ContainerIdEmpty If the client reports an empty container ID.
+     * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
+     * @throws ContainerNotReusable If the container of the MySQL source exists but is stopped or paused.
+     * @throws ContainerStoppedUnexpectedly If the MySQL source stops before it accepts connections.
      * @throws DockerCommandExecutionFailed If a Docker command fails.
      * @throws ContainerWaitTimeout If the MySQL source is not ready or Flyway does not exit within the timeout.
      * @throws ContainerExitUnsuccessful If Flyway exits with a non-zero status, including a failed validation.
@@ -176,7 +194,8 @@ final readonly class FlywayDockerContainer
     /**
      * Returns a copy of the FlywayDockerContainer that applies the migrations of a host directory.
      *
-     * <p>The directory is copied into the container at <code>/flyway/migrations</code> before Flyway starts.</p>
+     * <p>The directory is copied into the container at <code>/flyway/migrations</code> before Flyway starts.
+     * Another call adds a directory to the ones already given.</p>
      *
      * @param string $pathOnHost The absolute path on the host holding the migration files.
      * @return FlywayDockerContainer The copy with the migrations.
@@ -204,6 +223,10 @@ final readonly class FlywayDockerContainer
      * applied when this method returns.</p>
      *
      * @return ExecutionCompleted The successful outcome, carrying the Flyway output.
+     * @throws ContainerIdEmpty If the client reports an empty container ID.
+     * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
+     * @throws ContainerNotReusable If the container of the MySQL source exists but is stopped or paused.
+     * @throws ContainerStoppedUnexpectedly If the MySQL source stops before it accepts connections.
      * @throws DockerCommandExecutionFailed If a Docker command fails.
      * @throws ContainerWaitTimeout If the MySQL source is not ready or Flyway does not exit within the timeout.
      * @throws ContainerExitUnsuccessful If Flyway exits with a non-zero status, carrying the Flyway error output.
@@ -303,6 +326,10 @@ final readonly class FlywayDockerContainer
      * @param array<int, string> $schemas The schemas to clean and migrate, in order.
      * @return ExecutionCompleted The successful outcome, carrying the Flyway output of every schema.
      * @throws SchemaListEmpty If no schema is given.
+     * @throws ContainerIdEmpty If the client reports an empty container ID.
+     * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
+     * @throws ContainerNotReusable If the container of the MySQL source exists but is stopped or paused.
+     * @throws ContainerStoppedUnexpectedly If the MySQL source stops before it accepts connections.
      * @throws DockerCommandExecutionFailed If a Docker command fails.
      * @throws ContainerWaitTimeout If the MySQL source is not ready or Flyway does not exit within the timeout.
      * @throws ContainerExitUnsuccessful If Flyway exits with a non-zero status, carrying the Flyway error output.

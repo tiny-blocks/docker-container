@@ -19,6 +19,14 @@ final readonly class OutputTail
 
     public function toString(): string
     {
-        return implode("\n", array_slice(explode("\n", trim($this->output)), -self::LINES));
+        $output = trim($this->output);
+        $length = strlen($output);
+        $start = $length;
+
+        for ($line = 0; $line < self::LINES && $start > 0; $line++) {
+            $start = strrpos($output, "\n", ($start - $length - 1));
+        }
+
+        return $start > 0 ? substr($output, ($start + 1)) : $output;
     }
 }

@@ -7,6 +7,7 @@ namespace TinyBlocks\DockerContainer\Internal\Client;
 use TinyBlocks\DockerContainer\DockerCommand;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\ExecutionCompleted;
+use TinyBlocks\DockerContainer\Internal\Containers\ContainerStatus;
 
 final readonly class CommandExecution
 {
@@ -26,5 +27,12 @@ final readonly class CommandExecution
         }
 
         return $this->execution;
+    }
+
+    public function successfulOrGone(): ExecutionCompleted
+    {
+        return ContainerStatus::fromFailure(output: $this->execution->getOutput())->hasStopped()
+            ? $this->execution
+            : $this->successful();
     }
 }

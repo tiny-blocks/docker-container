@@ -30,7 +30,7 @@ interface InspectableContainer extends ContainerStarted
      * Tells whether the health check of the container passes at this moment.
      *
      * @return bool True if Docker reports the container as healthy, false otherwise, which includes a container
-     *              whose image declares no health check.
+     *              whose image declares no health check, or that no longer exists.
      * @throws DockerCommandExecutionFailed If the container cannot be inspected.
      */
     public function isHealthy(): bool;
@@ -38,7 +38,8 @@ interface InspectableContainer extends ContainerStarted
     /**
      * Tells whether the container is running at this moment.
      *
-     * @return bool True if Docker reports the container as running, false otherwise.
+     * @return bool True if Docker reports the container as running, false otherwise, which includes a container
+     *              that no longer exists.
      * @throws DockerCommandExecutionFailed If the container cannot be inspected.
      */
     public function isRunning(): bool;

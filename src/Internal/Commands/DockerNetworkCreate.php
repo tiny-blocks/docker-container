@@ -6,7 +6,7 @@ namespace TinyBlocks\DockerContainer\Internal\Commands;
 
 use TinyBlocks\DockerContainer\DockerCommand;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\Network;
-use TinyBlocks\DockerContainer\Internal\Containers\Run;
+use TinyBlocks\DockerContainer\Internal\Containers\Label;
 
 final readonly class DockerNetworkCreate implements DockerCommand
 {
@@ -26,9 +26,11 @@ final readonly class DockerNetworkCreate implements DockerCommand
             'network',
             'create',
             '--label',
-            DockerCreate::MANAGED_LABEL,
+            Label::MANAGED->toString(),
             '--label',
-            Run::current()->label(),
+            Label::RUN->toString(),
+            '--label',
+            Label::RUNNER->toString(),
             $this->network->name
         ];
     }

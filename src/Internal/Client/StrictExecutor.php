@@ -27,4 +27,10 @@ final readonly class StrictExecutor
 
         return CommandExecution::from(command: $command, execution: $execution)->successful();
     }
+
+    public function executeToleratingAbsence(DockerCommand $command): ExecutionCompleted
+    {
+        return CommandExecution::from(command: $command, execution: $this->client->execute(command: $command))
+            ->successfulOrGone();
+    }
 }

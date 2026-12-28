@@ -15,13 +15,15 @@ final readonly class NetworkProvisioner
     {
     }
 
-    public function provision(Network $network): void
+    public function provision(Network $network): NetworkCreation
     {
-        $this->client->execute(command: DockerNetworkCreate::from(network: $network));
+        $execution = $this->client->execute(command: DockerNetworkCreate::from(network: $network));
 
         if (HostEnvironment::isInsideDocker()) {
             $command = DockerNetworkConnect::from(network: $network, container: HostEnvironment::containerHostname());
             $this->client->execute(command: $command);
         }
+
+        return new NetworkCreation(network: $network, execution: $execution);
     }
 }

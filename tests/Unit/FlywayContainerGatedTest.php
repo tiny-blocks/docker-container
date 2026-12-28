@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit;
+namespace Test\TinyBlocks\DockerContainer\Unit;
 
 use PHPUnit\Framework\TestCase;
-use Test\Models\InspectResponseFixture;
+use Test\TinyBlocks\DockerContainer\Models\InspectResponseFixture;
 use TinyBlocks\DockerContainer\FlywayDockerContainer;
 use TinyBlocks\DockerContainer\MySQLDockerContainer;
 

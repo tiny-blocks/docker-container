@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit;
+namespace Test\TinyBlocks\DockerContainer\Unit;
 
 use PHPUnit\Framework\TestCase;
-use Test\Models\InspectResponseFixture;
+use Test\TinyBlocks\DockerContainer\Models\InspectResponseFixture;
 use TinyBlocks\DockerContainer\Exceptions\ContainerExitUnsuccessful;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
@@ -62,9 +62,9 @@ final class FlywayDockerContainerTest extends TestCase
         /** @Then the network should be created and joined */
         $commandLines = implode(PHP_EOL, $this->client->getExecutedCommandLines());
         self::assertStringContainsString('--network=test-network', $commandLines);
-        $template = 'docker network create --label tiny-blocks.docker-container=true --label %s=%s-%d test-network';
+        $template = 'docker network create --label %1$s=true --label %1$s.run=%2$s-%3$d --label %1$s.runner=%2$s %4$s';
         self::assertStringContainsString(
-            sprintf($template, 'tiny-blocks.docker-container.run', gethostname(), getmypid()),
+            sprintf($template, 'tiny-blocks.docker-container', gethostname(), getmypid(), 'test-network'),
             $commandLines
         );
     }
@@ -563,6 +563,37 @@ final class FlywayDockerContainerTest extends TestCase
         );
     }
 
+    public function testWithSourceWhenMySQLIsReusedThenItsOwnDatabaseIsMigrated(): void
+    {
+        /** @Given a MySQL container definition with a database of its own */
+        $mySQL = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withName(name: 'shared-db')
+            ->withDatabase(database: 'billing/2026');
+
+        /** @And a container of that name, started with another database */
+        $this->client->withDockerLookupResponse(
+            inspectResult: InspectResponseFixture::build(
+                hostname: 'shared-db',
+                environment: ['MYSQL_DATABASE=orders', 'MYSQL_ROOT_PASSWORD=root']
+            )
+        );
+
+        /** @And a Flyway container with the MySQL source */
+        $flyway = FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client)
+            ->withSource(container: $mySQL);
+
+        /** @And the Docker daemon creates the Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @When cleanAndMigrate is called */
+        $flyway->cleanAndMigrate();
+
+        /** @Then Flyway should clean and migrate the database of the definition */
+        $commandLines = implode(PHP_EOL, $this->client->getExecutedCommandLines());
+        self::assertStringContainsString('FLYWAY_URL=jdbc:mysql://shared-db:3306/billing/2026?', $commandLines);
+        self::assertStringContainsString('FLYWAY_SCHEMAS=billing/2026 ', $commandLines);
+    }
+
     public function testMigrateWhenFlywayOutlastsTimeoutThenContainerWaitTimeout(): void
     {
         /** @Given a Flyway container with a timeout of 45 seconds */
@@ -658,10 +689,10 @@ final class FlywayDockerContainerTest extends TestCase
         /** @When migrate is called */
         $flyway->migrate();
 
-        /** @Then the reaper of this run should start before Flyway is created, so a killed run leaves nothing behind */
-        $template = 'docker run --rm -d --name tiny-blocks-reaper-%s-%d ';
+        /** @Then the reaper should start before Flyway is created, so a killed run leaves nothing behind */
+        $template = 'docker run --rm -d --name tiny-blocks-reaper-%s ';
         self::assertStringStartsWith(
-            sprintf($template, gethostname(), getmypid()),
+            sprintf($template, gethostname()),
             $this->client->getExecutedCommandLines()[0]
         );
         self::assertStringStartsWith('docker create', $this->client->getExecutedCommandLines()[1]);

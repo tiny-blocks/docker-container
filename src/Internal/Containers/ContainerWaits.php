@@ -11,14 +11,23 @@ use TinyBlocks\DockerContainer\Waits\ContainerWaitBeforeStarted;
 
 final readonly class ContainerWaits
 {
-    private function __construct(private Collection $beforeRun, private Collection $afterStarted)
-    {
+    /**
+     * @param Collection<ContainerWaitBeforeStarted> $beforeRun
+     * @param Collection<ContainerWaitAfterStarted> $readiness
+     * @param Collection<ContainerWaitAfterStarted> $afterStarted
+     */
+    private function __construct(
+        private Collection $beforeRun,
+        private Collection $readiness,
+        private Collection $afterStarted
+    ) {
     }
 
     public static function none(): ContainerWaits
     {
         return new ContainerWaits(
             beforeRun: Collection::createFromEmpty(),
+            readiness: Collection::createFromEmpty(),
             afterStarted: Collection::createFromEmpty()
         );
     }
@@ -31,6 +40,18 @@ final readonly class ContainerWaits
     public function withBeforeRun(ContainerWaitBeforeStarted $wait): ContainerWaits
     {
         return clone($this, ['beforeRun' => $this->beforeRun->add($wait)]);
+    }
+
+    public function withReadiness(ContainerWaitAfterStarted $wait): ContainerWaits
+    {
+        return clone($this, ['readiness' => $this->readiness->add($wait)]);
+    }
+
+    public function waitUntilReady(ContainerStarted $containerStarted): void
+    {
+        $this->readiness->each(
+            actions: static fn(ContainerWaitAfterStarted $wait) => $wait->waitAfter(containerStarted: $containerStarted)
+        );
     }
 
     public function waitAfterStarted(ContainerStarted $containerStarted): void

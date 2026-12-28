@@ -2,20 +2,21 @@
 
 declare(strict_types=1);
 
-namespace Test\Unit\Waits;
+namespace Test\TinyBlocks\DockerContainer\Unit\Waits;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Test\Models\InspectResponseFixture;
-use Test\Unit\ClientMock;
-use Test\Unit\ClockMock;
-use Test\Unit\DockerExecutable;
-use Test\Unit\HostMock;
-use Test\Unit\SocketMock;
+use Test\TinyBlocks\DockerContainer\Models\InspectResponseFixture;
+use Test\TinyBlocks\DockerContainer\Unit\ClientMock;
+use Test\TinyBlocks\DockerContainer\Unit\ClockMock;
+use Test\TinyBlocks\DockerContainer\Unit\DockerExecutable;
+use Test\TinyBlocks\DockerContainer\Unit\HostMock;
+use Test\TinyBlocks\DockerContainer\Unit\SocketMock;
 use TinyBlocks\DockerContainer\ContainerStarted;
 use TinyBlocks\DockerContainer\Exceptions\ContainerNotInspectable;
 use TinyBlocks\DockerContainer\Exceptions\ContainerStoppedUnexpectedly;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
+use TinyBlocks\DockerContainer\Exceptions\LogPatternInvalid;
 use TinyBlocks\DockerContainer\Exceptions\PortNotMapped;
 use TinyBlocks\DockerContainer\GenericDockerContainer;
 use TinyBlocks\DockerContainer\Waits\Conditions\CommandSuccessful;
@@ -200,6 +201,30 @@ final class ContainerWaitForConditionTest extends TestCase
         }
     }
 
+    #[DataProvider('requestedPathsDataProvider')]
+    public function testWaitWhenHttpIsRequestedThenTheRequestTargetIsValid(string $path, string $target): void
+    {
+        /** @Given the code runs inside Docker, where the port of the container is used */
+        HostMock::insideDocker();
+
+        /** @And a wait for a successful HTTP answer to the given path */
+        $wait = ContainerWaitForCondition::untilSatisfied(
+            condition: HttpSuccessful::at(path: $path, portOnContainer: 80)
+        );
+
+        /** @And the server answers with success */
+        SocketMock::answer(response: "HTTP/1.1 200 OK\r\n\r\n");
+
+        /** @When the container is started */
+        $this->container->withWaitAfterStarted(wait: $wait)->run();
+
+        /** @Then the target should be valid, and the host should leave the default port of HTTP out */
+        self::assertSame(
+            sprintf("GET %s HTTP/1.1\r\nHost: awaited\r\nConnection: close\r\n\r\n", $target),
+            SocketMock::requested()
+        );
+    }
+
     public function testWaitWhenLogsCarryTheMessageThenTheContainerIsReady(): void
     {
         /** @Given a wait for a message whose characters are special in a regular expression */
@@ -278,6 +303,34 @@ final class ContainerWaitForConditionTest extends TestCase
         self::assertSame([1.0, 1.0, [0, 100_000], 1.0, [0, 100_000]], SocketMock::timeouts());
     }
 
+    public function testWaitWhenTimeoutElapsesThenTheLogsAreNoLongerFollowed(): void
+    {
+        /** @Given a Docker client that follows the logs of a container that keeps running */
+        DockerExecutable::replaceWith(script: sprintf(
+            <<<'SHELL'
+                case "$1" in
+                    create)  echo '%s' ;;
+                    inspect) echo '%s' ;;
+                    logs)    [ "$2" = --follow ] && echo $$ > "$0.follower" && exec sleep 5 ;;
+                    exec)    exit 1 ;;
+                esac
+                SHELL,
+            InspectResponseFixture::containerId(),
+            json_encode([InspectResponseFixture::build()])
+        ));
+
+        /** @And a wait for a command that never succeeds */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: CommandSuccessful::running(commands: ['true']));
+
+        try {
+            /** @When the container is started */
+            GenericDockerContainer::from(image: 'alpine:latest')->withWaitAfterStarted(wait: $wait)->run();
+        } catch (ContainerWaitTimeout) {
+            /** @Then no process should be left following its logs */
+            self::assertFalse(DockerExecutable::followsLogs());
+        }
+    }
+
     public function testWaitWhenHttpAnswerIsSuccessfulThenTheContainerIsReady(): void
     {
         /** @Given a wait for a successful HTTP answer */
@@ -299,10 +352,36 @@ final class ContainerWaitForConditionTest extends TestCase
         /** @Then the wait should end on the successful answer to the requested path */
         self::assertSame(0.75, ClockMock::elapsedInSeconds());
         self::assertSame(
-            "GET /health?full=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+            "GET /health?full=1 HTTP/1.1\r\nHost: 127.0.0.1:49153\r\nConnection: close\r\n\r\n",
             SocketMock::requested()
         );
         self::assertSame([1.0, 1.0, [5, 0], 1.0, [5, 0], 1.0, [5, 0]], SocketMock::timeouts());
+    }
+
+    public function testWaitWhenContainerIsReadyThenItsLogsAreNoLongerFollowed(): void
+    {
+        /** @Given a Docker client that follows the logs of a container that keeps running */
+        DockerExecutable::replaceWith(script: sprintf(
+            <<<'SHELL'
+                case "$1" in
+                    create)  echo '%s' ;;
+                    inspect) echo '%s' ;;
+                    logs)    [ "$2" = --follow ] && echo $$ > "$0.follower" && exec sleep 5 ;;
+                    exec)    [ -s "$0.follower" ] ;;
+                esac
+                SHELL,
+            InspectResponseFixture::containerId(),
+            json_encode([InspectResponseFixture::build()])
+        ));
+
+        /** @And a wait for a command that succeeds once the logs are followed */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: CommandSuccessful::running(commands: ['true']));
+
+        /** @When the container is started */
+        GenericDockerContainer::from(image: 'alpine:latest')->withWaitAfterStarted(wait: $wait)->run();
+
+        /** @Then no process should be left following its logs */
+        self::assertFalse(DockerExecutable::followsLogs());
     }
 
     public function testWaitWhenConditionIsNeverSatisfiedThenContainerWaitTimeout(): void
@@ -349,6 +428,62 @@ final class ContainerWaitForConditionTest extends TestCase
         $this->container
             ->withWaitAfterStarted(wait: ContainerWaitForCondition::untilSatisfied(condition: $condition))
             ->run();
+    }
+
+    public function testWaitWhenTimeoutElapsesThenTheFailureCarriesTheLastLogLines(): void
+    {
+        /** @Given a wait for a command that never succeeds */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: CommandSuccessful::running(commands: ['true']))
+            ->withTimeout(timeout: Duration::zero());
+
+        /** @And the command fails */
+        $this->client->withDockerExecuteResponse(output: 'refused', isSuccessful: false);
+
+        /** @And the logs hold more than twenty lines, some of them empty */
+        $this->client->withDockerLogsResponse(output: sprintf("0\n1%s19\n", str_repeat("\n", 19)));
+
+        /** @Then the failure should name the container and carry the last twenty lines */
+        $this->expectException(ContainerWaitTimeout::class);
+        $this->expectExceptionMessage(sprintf(
+            'Container readiness check timed out after <0> seconds. Last log lines of container <awaited>: <1%s19>.',
+            str_repeat("\n", 19)
+        ));
+
+        /** @When the container is started */
+        $this->container->withWaitAfterStarted(wait: $wait)->run();
+    }
+
+    public function testWaitWhenPatternCannotBeAppliedToTheLogsYetThenTheWaitGoesOn(): void
+    {
+        /** @Given a wait for a pattern that reads the logs as UTF-8 */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: LogMessageWritten::matching(pattern: '/olá/u'));
+
+        /** @And the logs end in the middle of a character at first */
+        $this->client->withDockerLogsResponse(output: "ol\xc3");
+
+        /** @And they carry the whole message afterward */
+        $this->client->withDockerLogsResponse(output: "olá\n");
+
+        /** @When the container is started */
+        $this->container->withWaitAfterStarted(wait: $wait)->run();
+
+        /** @Then the wait should end once the message is whole */
+        self::assertSame(0.25, ClockMock::elapsedInSeconds());
+    }
+
+    public function testWaitWhenPatternIsNotARegularExpressionThenLogPatternInvalid(): void
+    {
+        /** @Given a wait for a pattern written without delimiters */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: LogMessageWritten::matching(pattern: 'ready'));
+
+        /** @Then an exception naming the pattern should be thrown */
+        $this->expectException(LogPatternInvalid::class);
+        $this->expectExceptionMessage(
+            'Log pattern <ready> is not a valid regular expression. Write its delimiters too, as in </ready/>.'
+        );
+
+        /** @When the container is started */
+        $this->container->withWaitAfterStarted(wait: $wait)->run();
     }
 
     public function testWaitWhenContainerIsNotInspectableThenContainerNotInspectable(): void
@@ -479,6 +614,41 @@ final class ContainerWaitForConditionTest extends TestCase
         $this->container->withWaitAfterStarted(wait: $wait)->run();
     }
 
+    public function testWaitWhenTimeoutElapsesAndLogsCannotBeReadThenTheTimeoutIsStillRaised(): void
+    {
+        /** @Given a wait for a command that never succeeds */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: CommandSuccessful::running(commands: ['true']))
+            ->withTimeout(timeout: Duration::zero());
+
+        /** @And the command fails */
+        $this->client->withDockerExecuteResponse(output: 'refused', isSuccessful: false);
+
+        /** @And the logs cannot be read */
+        $this->client->withDockerLogsResponse(output: 'permission denied', isSuccessful: false);
+
+        /** @Then the failure should be the timeout alone */
+        $this->expectException(ContainerWaitTimeout::class);
+        $this->expectExceptionMessageMatches('/^Container readiness check timed out after <0> seconds\.$/');
+
+        /** @When the container is started */
+        $this->container->withWaitAfterStarted(wait: $wait)->run();
+    }
+
+    public function testWaitWhenTimeoutElapsesWithoutLogsThenTheFailureTellsThatNoneWereRead(): void
+    {
+        /** @Given a wait for a message the logs never carry */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: LogMessageWritten::containing(message: 'ready'));
+
+        /** @Then the failure should tell that no log lines were read */
+        $this->expectException(ContainerWaitTimeout::class);
+        $this->expectExceptionMessage(
+            'Container readiness check timed out after <30> seconds. No log lines were read from container <awaited>.'
+        );
+
+        /** @When the container is started */
+        $this->container->withWaitAfterStarted(wait: $wait)->run();
+    }
+
     public function testWaitForDependencyWhenContainerCannotBeWatchedThenTheConditionIsPolled(): void
     {
         /** @Given a readiness condition that holds on the second check */
@@ -515,6 +685,37 @@ final class ContainerWaitForConditionTest extends TestCase
         $this->container->withWaitAfterStarted(wait: $wait)->run();
     }
 
+    public function testWaitWhenTimeoutElapsesThenOnlyTheLastLogsAreReadFromTheDockerExecutable(): void
+    {
+        /** @Given a docker executable whose logs tell what was asked of them, on both outputs */
+        DockerExecutable::replaceWith(script: sprintf(
+            <<<'SHELL'
+                case "$1" in
+                    create)  echo '%s' ;;
+                    inspect) echo '%s' ;;
+                    logs)    echo "$@"; echo failing >&2 ;;
+                    exec)    exit 1 ;;
+                esac
+                SHELL,
+            InspectResponseFixture::containerId(),
+            json_encode([InspectResponseFixture::build(hostname: 'awaited')])
+        ));
+
+        /** @And a wait for a command that never succeeds */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: CommandSuccessful::running(commands: ['true']))
+            ->withTimeout(timeout: Duration::zero());
+
+        /** @Then the failure should carry the end of the logs, not all of them */
+        $this->expectException(ContainerWaitTimeout::class);
+        $this->expectExceptionMessage("container <awaited>: <logs --tail 100 6acae5967be0\nfailing>.");
+
+        /** @When the container is started */
+        GenericDockerContainer::from(image: 'alpine:latest')
+            ->withName(name: 'awaited')
+            ->withWaitAfterStarted(wait: $wait)
+            ->run();
+    }
+
     public function testWaitForDependencyWhenAppliedAfterStartAndContainerStopsThenItFailsAtOnce(): void
     {
         /** @Given a readiness condition that never holds */
@@ -540,6 +741,18 @@ final class ContainerWaitForConditionTest extends TestCase
             'Created'    => ['status' => 'created'],
             'Running'    => ['status' => 'running'],
             'Restarting' => ['status' => 'restarting']
+        ];
+    }
+
+    public static function requestedPathsDataProvider(): array
+    {
+        return [
+            'Empty'                => ['path' => '', 'target' => '/'],
+            'Query alone'          => ['path' => '?probe=1', 'target' => '/?probe=1'],
+            'Whole address'        => ['path' => 'HTTP://awaited/health', 'target' => 'HTTP://awaited/health'],
+            'Leading slash'        => ['path' => '/health', 'target' => '/health'],
+            'Address in the query' => ['path' => 'health?to=http://a', 'target' => '/health?to=http://a'],
+            'Without a slash'      => ['path' => 'health', 'target' => '/health']
         ];
     }
 

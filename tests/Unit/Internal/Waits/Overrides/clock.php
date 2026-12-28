@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\DockerContainer\Internal\Waits;
 
-use Test\Unit\ClockMock;
+use Test\TinyBlocks\DockerContainer\Unit\ClockMock;
 
 use function hrtime as monotonicTime;
 use function usleep as pause;

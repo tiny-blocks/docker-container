@@ -28,7 +28,7 @@
     },
     "require": {
         "php": "^8.5",
-        "symfony/process": "^8.1",
+        "symfony/process": "^7.4.5 || ^8.1",
         "tiny-blocks/collection": "^2.6",
         "tiny-blocks/ksuid": "^3.0",
         "tiny-blocks/time": "^2.7"
@@ -36,7 +36,7 @@
     "require-dev": {
         "ergebnis/composer-normalize": "^2.54",
         "infection/infection": "^0.35",
-        "phpstan/phpstan": "^2.3",
+        "phpstan/phpstan": "^2.4",
         "phpunit/phpunit": "^13.4",
         "slevomat/coding-standard": "^8.31",
         "squizlabs/php_codesniffer": "^4.0"
@@ -50,8 +50,7 @@
     },
     "autoload-dev": {
         "psr-4": {
-            "Test\\": "tests/",
-            "TinyBlocks\\DockerContainer\\": "tests/Unit/"
+            "Test\\TinyBlocks\\DockerContainer\\": "tests/"
         },
         "files": [
             "tests/Unit/Internal/Containers/Overrides/host.php",

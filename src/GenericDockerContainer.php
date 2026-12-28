@@ -5,20 +5,26 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer;
 
 use TinyBlocks\DockerContainer\Exceptions\ContainerExitUnsuccessful;
+use TinyBlocks\DockerContainer\Exceptions\ContainerIdEmpty;
+use TinyBlocks\DockerContainer\Exceptions\ContainerIdTooShort;
 use TinyBlocks\DockerContainer\Exceptions\ContainerNotReusable;
 use TinyBlocks\DockerContainer\Exceptions\ContainerStoppedUnexpectedly;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\Exceptions\ImageNameEmpty;
 use TinyBlocks\DockerContainer\Internal\Client\CommandLineDockerClient;
+use TinyBlocks\DockerContainer\Internal\Client\LogReadingClient;
+use TinyBlocks\DockerContainer\Internal\Client\RequestedLogs;
 use TinyBlocks\DockerContainer\Internal\Client\TimeBoundClient;
 use TinyBlocks\DockerContainer\Internal\Containers\ContainerSharing;
 use TinyBlocks\DockerContainer\Internal\Containers\ContainerStartup;
 use TinyBlocks\DockerContainer\Internal\Containers\ContainerWaits;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\ContainerDefinition;
 use TinyBlocks\DockerContainer\Internal\Containers\OneShotContainer;
+use TinyBlocks\DockerContainer\Waits\Conditions\ContainerCondition;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitAfterStarted;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitBeforeStarted;
+use TinyBlocks\DockerContainer\Waits\ContainerWaitForCondition;
 use TinyBlocks\Time\Duration;
 
 /**
@@ -30,7 +36,7 @@ final readonly class GenericDockerContainer
 {
     private function __construct(
         private ContainerWaits $waits,
-        private DockerClient $client,
+        private LogReadingClient $client,
         private ContainerDefinition $definition
     ) {
     }
@@ -52,23 +58,26 @@ final readonly class GenericDockerContainer
     ): GenericDockerContainer {
         return new GenericDockerContainer(
             waits: ContainerWaits::none(),
-            client: $client,
+            client: RequestedLogs::from(client: $client),
             definition: ContainerDefinition::create(image: $image)
         );
     }
 
     /**
-     * Creates and starts the container, then applies the wait strategies registered with withWaitAfterStarted().
+     * Creates and starts the container, then applies the wait strategies registered with withWaitAfterStarted() and
+     * waits for the conditions registered with withReadiness().
      *
      * <p>Files registered with copyToContainer() are copied after the container is created and before it
-     * starts. A container that fails to receive its files, to start, or to satisfy a wait strategy is
-     * removed.</p>
+     * starts. A container that fails to receive its files, to start, or to satisfy a wait strategy or a
+     * condition is removed.</p>
      *
      * @param array<int, string> $commands The command, and its arguments, the container runs on startup.
      * @return DisposableContainer&InspectableContainer The started container, owned by this process.
-     * @throws ContainerStoppedUnexpectedly If the container stops while a wait strategy polls it.
+     * @throws ContainerIdEmpty If the client reports an empty container ID.
+     * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
+     * @throws ContainerStoppedUnexpectedly If the container stops before it is handed over.
      * @throws DockerCommandExecutionFailed If a Docker command fails.
-     * @throws ContainerWaitTimeout If a wait strategy is not satisfied within its timeout.
+     * @throws ContainerWaitTimeout If a wait strategy or a condition is not satisfied within its timeout.
      */
     public function run(array $commands = []): DisposableContainer&InspectableContainer
     {
@@ -81,7 +90,7 @@ final readonly class GenericDockerContainer
      *
      * <p>The name identifies the container that runIfNotExists() shares among processes.</p>
      *
-     * @param string $name The container name.
+     * @param string $name The container name, or an empty string for a unique generated one.
      * @return GenericDockerContainer The copy with the new name.
      */
     public function withName(string $name): GenericDockerContainer
@@ -118,12 +127,36 @@ final readonly class GenericDockerContainer
     }
 
     /**
+     * Returns a copy of the GenericDockerContainer with a condition added that the container must satisfy before it is
+     * handed over.
+     *
+     * <p>The condition is awaited by run() and by runIfNotExists(), for a new and for a reused container, after the
+     * wait strategies registered with withWaitAfterStarted(), which a reused container skips. So every process that
+     * shares a container receives it ready. The conditions are awaited in the order they were added, each within its
+     * own timeout.</p>
+     *
+     * <p>When a condition is not satisfied, run() removes the container, and runIfNotExists() leaves the shared one
+     * as it is.</p>
+     *
+     * @param Duration $timeout The longest time to wait for the condition, as in {@see ContainerWaitForCondition}.
+     * @param ContainerCondition $condition The condition to poll.
+     * @return GenericDockerContainer The copy with the added condition.
+     */
+    public function withReadiness(Duration $timeout, ContainerCondition $condition): GenericDockerContainer
+    {
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: $condition)->withTimeout(timeout: $timeout);
+
+        return clone($this, ['waits' => $this->waits->withReadiness(wait: $wait)]);
+    }
+
+    /**
      * Starts the container unless one with the same name already exists, in which case that one is reused.
      *
      * <p>The returned container is shared by every PHP process that asks for the same name, as in mutation
      * testing, so no single process removes it. When running inside Docker, a reaper container removes it once the
      * current test runner container exits. The wait strategies registered with withWaitAfterStarted() apply only to
-     * a newly started container.</p>
+     * a newly started container, while the conditions registered with withReadiness() are awaited on a reused one
+     * too.</p>
      *
      * <p>Processes asking for the same name at the same time are safe: Docker lets only one of them create the
      * container, and the others reuse it. A container another process has created but not started yet is handed
@@ -132,10 +165,12 @@ final readonly class GenericDockerContainer
      *
      * @param array<int, string> $commands The command, and its arguments, a new container runs on startup.
      * @return InspectableContainer&SharedContainer The existing or newly started container.
+     * @throws ContainerIdEmpty If the client reports an empty container ID.
+     * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
      * @throws ContainerNotReusable If a container with the same name exists but is stopped or paused.
-     * @throws ContainerStoppedUnexpectedly If the container stops while a wait strategy polls it.
+     * @throws ContainerStoppedUnexpectedly If the container stops before it is handed over.
      * @throws DockerCommandExecutionFailed If a Docker command fails.
-     * @throws ContainerWaitTimeout If a wait strategy is not satisfied within its timeout.
+     * @throws ContainerWaitTimeout If a wait strategy or a condition is not satisfied within its timeout.
      */
     public function runIfNotExists(array $commands = []): InspectableContainer&SharedContainer
     {
@@ -149,7 +184,7 @@ final readonly class GenericDockerContainer
      * Returns a copy of the GenericDockerContainer with a tmpfs mount added inside the container.
      *
      * <p>The mounted directory lives in memory, starts empty, and its content is discarded when the container
-     * stops.</p>
+     * stops. Files that copyToContainer() puts there are not seen.</p>
      *
      * @param string $pathOnContainer The directory inside the container backed by memory.
      * @return GenericDockerContainer The copy with the added tmpfs mount.
@@ -188,7 +223,10 @@ final readonly class GenericDockerContainer
      * @param Duration $timeout The longest time the container may run.
      * @param array<int, string> $commands The command, and its arguments, the container runs.
      * @return ExecutionCompleted The successful outcome, carrying the standard output of the container.
-     * @throws DockerCommandExecutionFailed If the container cannot be created or receive its files.
+     * @throws ContainerIdEmpty If the client reports an empty container ID.
+     * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
+     * @throws DockerCommandExecutionFailed If the container cannot be created, receive its files, or join its network
+     *                                      because the network cannot be created.
      * @throws ContainerWaitTimeout If a wait strategy before the run is not satisfied, or if the container does
      *                              not exit within the timeout.
      * @throws ContainerExitUnsuccessful If the container exits with a non-zero status, carrying its error output.
@@ -231,6 +269,23 @@ final readonly class GenericDockerContainer
     public function withPullTimeout(Duration $timeout): GenericDockerContainer
     {
         return clone($this, ['definition' => $this->definition->withPullTimeout(timeout: $timeout)]);
+    }
+
+    /**
+     * Returns a copy of the GenericDockerContainer with an option of <code>docker create</code> added.
+     *
+     * <p>It is for an option without a method of its own, such as <code>platform</code>, <code>label</code> or
+     * <code>shm-size</code>. An option that takes no value, such as <code>init</code>, receives <code>true</code>. For
+     * the name, the networks, the ports, the volumes, the environment variables and the automatic removal, the methods
+     * of this class are the way.</p>
+     *
+     * @param string $name The long name of the option, without the dashes (e.g., "platform").
+     * @param string $value The value of the option (e.g., "linux/amd64").
+     * @return GenericDockerContainer The copy with the added option.
+     */
+    public function withCreateOption(string $name, string $value): GenericDockerContainer
+    {
+        return clone($this, ['definition' => $this->definition->withCreateOption(name: $name, value: $value)]);
     }
 
     /**
@@ -280,7 +335,8 @@ final readonly class GenericDockerContainer
      *
      * <p>The timeout bounds each file copied into the container, each command run inside it with
      * <code>executeAfterStarted()</code>, and every other Docker command that has no timeout of its own. Until it is
-     * set, the default timeout of the client applies, 60 seconds for the local docker executable.</p>
+     * set, the default timeout of the client applies, 60 seconds for the local docker executable. A command that
+     * reaches the timeout is given up, not ended, and may go on inside the container.</p>
      *
      * @param Duration $timeout The longest time each command may take.
      * @return GenericDockerContainer The copy with the new command timeout.

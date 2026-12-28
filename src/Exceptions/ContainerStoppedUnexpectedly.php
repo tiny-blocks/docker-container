@@ -8,7 +8,7 @@ use RuntimeException;
 use TinyBlocks\DockerContainer\Internal\Client\OutputTail;
 
 /**
- * Raised when a container stops while a wait strategy still waits for it to be ready.
+ * Raised when a container stops before it is handed over, as while a wait strategy still waits for it to be ready.
  */
 final class ContainerStoppedUnexpectedly extends RuntimeException
 {

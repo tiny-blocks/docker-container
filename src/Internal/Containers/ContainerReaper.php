@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer\Internal\Containers;
 
 use TinyBlocks\DockerContainer\DockerClient;
-use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
-use TinyBlocks\DockerContainer\ExecutionCompleted;
+use TinyBlocks\DockerContainer\Internal\Client\TolerantExecutor;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerReaper;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\ContainerDefinition;
 
@@ -16,22 +15,17 @@ final readonly class ContainerReaper
     {
     }
 
-    public function watch(ContainerDefinition $definition): ?ExecutionCompleted
+    public function watch(ContainerDefinition $definition): void
     {
         if (!HostEnvironment::isInsideDocker()) {
-            return null;
+            return;
         }
 
         $command = DockerReaper::from(
-            run: Run::current(),
             timeout: $definition->pullTimeout,
             testRunnerHostname: HostEnvironment::containerHostname()
         );
 
-        try {
-            return $this->client->executeWithTimeout(command: $command);
-        } catch (DockerCommandExecutionFailed) {
-            return null;
-        }
+        new TolerantExecutor(client: $this->client)->executeWithTimeout(command: $command);
     }
 }

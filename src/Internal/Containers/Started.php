@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer\Internal\Containers;
 
 use TinyBlocks\DockerContainer\DisposableContainer;
-use TinyBlocks\DockerContainer\DockerClient;
 use TinyBlocks\DockerContainer\EnvironmentVariables;
 use TinyBlocks\DockerContainer\ExecutionCompleted;
 use TinyBlocks\DockerContainer\InspectableContainer;
+use TinyBlocks\DockerContainer\Internal\Client\CommandExecution;
+use TinyBlocks\DockerContainer\Internal\Client\LogReadingClient;
+use TinyBlocks\DockerContainer\Internal\Client\StrictExecutor;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerExecute;
-use TinyBlocks\DockerContainer\Internal\Commands\DockerInspect;
+use TinyBlocks\DockerContainer\Internal\Commands\DockerLogs;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerNetworkPrune;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerRemove;
 use TinyBlocks\DockerContainer\Internal\Commands\DockerStop;
@@ -23,7 +25,7 @@ final readonly class Started implements DisposableContainer, InspectableContaine
     private function __construct(
         private ContainerId $id,
         private Name $name,
-        private DockerClient $client,
+        private LogReadingClient $client,
         private Address $address,
         private EnvironmentVariables $environmentVariables
     ) {
@@ -32,7 +34,7 @@ final readonly class Started implements DisposableContainer, InspectableContaine
     public static function from(
         ContainerId $id,
         Name $name,
-        DockerClient $client,
+        LogReadingClient $client,
         ContainerInspection $inspection
     ): Started {
         return new Started(
@@ -56,18 +58,22 @@ final readonly class Started implements DisposableContainer, InspectableContaine
 
     public function watch(): ContainerWatch
     {
-        return StartupWatch::begin(id: $this->id, name: $this->name, client: $this->client);
+        return StartupWatch::begin(id: $this->id, client: $this->client, container: $this);
     }
 
     public function remove(): void
     {
-        $this->client->execute(command: DockerRemove::from(id: $this->id));
-        $this->client->execute(command: DockerNetworkPrune::from(run: Run::current()));
+        new StrictExecutor(client: $this->client)->executeToleratingAbsence(command: DockerRemove::from(id: $this->id));
+        $this->client->execute(command: new DockerNetworkPrune());
     }
 
     public function getLogs(): string
     {
-        return ContainerLogs::from(id: $this->id, client: $this->client)->read();
+        $execution = $this->client->readLogs(id: $this->id);
+
+        return CommandExecution::from(command: DockerLogs::from(id: $this->id), execution: $execution)
+            ->successful()
+            ->getOutput();
     }
 
     public function getName(): string
@@ -77,16 +83,12 @@ final readonly class Started implements DisposableContainer, InspectableContaine
 
     public function isHealthy(): bool
     {
-        $command = DockerInspect::from(id: $this->id);
-
-        return new ContainerInspector(client: $this->client)->inspect(command: $command)?->isHealthy() === true;
+        return new ContainerInspector(client: $this->client)->find(id: $this->id)?->isHealthy() === true;
     }
 
     public function isRunning(): bool
     {
-        return new ContainerInspector(client: $this->client)
-            ->statusOf(command: DockerInspect::from(id: $this->id))
-            ->isRunning();
+        return new ContainerInspector(client: $this->client)->find(id: $this->id)?->status()->isRunning() === true;
     }
 
     public function getAddress(): Address
@@ -101,7 +103,7 @@ final readonly class Started implements DisposableContainer, InspectableContaine
 
     public function stopOnShutdown(): void
     {
-        register_shutdown_function($this->remove(...));
+        register_shutdown_function(new UnattendedRemoval(container: $this)->remove(...));
     }
 
     public function executeAfterStarted(array $commands): ExecutionCompleted

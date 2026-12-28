@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Test\Models;
+namespace Test\TinyBlocks\DockerContainer\Models;
 
 final class InspectResponseFixture
 {

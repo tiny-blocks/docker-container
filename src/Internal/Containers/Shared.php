@@ -14,18 +14,18 @@ use TinyBlocks\Time\Duration;
 
 final readonly class Shared implements InspectableContainer, SharedContainer, WatchableContainer
 {
-    private function __construct(private bool $wasReused, private Started $containerStarted)
+    private function __construct(private Origin $origin, private Started $containerStarted)
     {
     }
 
     public static function reused(Started $containerStarted): Shared
     {
-        return new Shared(wasReused: true, containerStarted: $containerStarted);
+        return new Shared(origin: Origin::REUSED, containerStarted: $containerStarted);
     }
 
     public static function created(Started $containerStarted): Shared
     {
-        return new Shared(wasReused: false, containerStarted: $containerStarted);
+        return new Shared(origin: Origin::CREATED, containerStarted: $containerStarted);
     }
 
     public function stop(Duration $gracePeriod): ExecutionCompleted
@@ -65,7 +65,7 @@ final readonly class Shared implements InspectableContainer, SharedContainer, Wa
 
     public function wasReused(): bool
     {
-        return $this->wasReused;
+        return $this->origin->isReused();
     }
 
     public function getAddress(): Address

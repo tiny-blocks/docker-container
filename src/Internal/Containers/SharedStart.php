@@ -14,18 +14,23 @@ final readonly class SharedStart
 
     public function startOrJoin(array $commands): Shared
     {
-        try {
-            $id = $this->startup->launch(commands: $commands);
-        } catch (DockerCommandExecutionFailed $failure) {
-            $winner = $this->lookup->byName(name: $this->name);
+        $winner = null;
+        $conflict = null;
+        $this->startup->waitBeforeRun();
 
-            if (is_null($winner)) {
-                throw $failure;
+        while (is_null($winner)) {
+            try {
+                $id = $this->startup->launch(commands: $commands);
+            } catch (DockerCommandExecutionFailed $failure) {
+                $conflict ??= NameConflict::begin(name: $this->name, lookup: $this->lookup);
+                $winner = $conflict->winnerAfter(failure: $failure);
+
+                continue;
             }
 
-            return Shared::reused(containerStarted: $winner);
+            return Shared::created(containerStarted: $this->startup->handOver(id: $id));
         }
 
-        return Shared::created(containerStarted: $this->startup->handOver(id: $id));
+        return Shared::reused(containerStarted: $winner);
     }
 }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\DockerContainer\Internal\Waits;
 
-use Test\Unit\SocketMock;
+use Test\TinyBlocks\DockerContainer\Unit\SocketMock;
 
 use function stream_set_timeout as limitRead;
 use function stream_socket_client as connect;
