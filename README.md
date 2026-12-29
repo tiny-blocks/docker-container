@@ -2,8 +2,6 @@
 
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/tiny-blocks/docker-container/blob/main/LICENSE)
 
-Documentation: [tiny-blocks.github.io/docker-container](https://tiny-blocks.github.io/docker-container/)
-
 * [Overview](#overview)
 * [Installation](#installation)
 * [How to use](#how-to-use)
@@ -67,6 +65,8 @@ database, queue, or service, and has ready-made containers for MySQL and Flyway.
 It runs the `docker` executable, so PHP needs access to one. When PHP itself runs in a container, install the Docker
 CLI in its image and mount `/var/run/docker.sock`. **This gives that container control of the Docker of the host,** so
 do it only in development and CI.
+
+Documentation: [tiny-blocks.github.io/docker-container](https://tiny-blocks.github.io/docker-container/)
 
 ## Installation
 
