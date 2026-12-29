@@ -227,7 +227,7 @@ final class FlywayContainerGatedTest extends TestCase
         $flyway = FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client)
             ->onlyWhenEnabled(variable: 'RUN_MIGRATIONS');
 
-        /** @And the variable that enables the migrations is set to 1 afterwards */
+        /** @And the variable that enables the migrations is set to 1 afterward */
         putenv('RUN_MIGRATIONS=1');
 
         /** @And the Docker daemon creates the Flyway container */

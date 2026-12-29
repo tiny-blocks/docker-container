@@ -270,8 +270,8 @@ $definition = $definition->withTmpfsMount(pathOnContainer: '/cache');
 
 #### withImageUser
 
-Runs it as the user that the image declares. By default it runs as `root`, so it can always read the files that you copy
-or mount. Use it for an image that refuses `root`, and make the files readable by that user.
+Runs it as the user that the image declares. By default, it runs as `root`, so it can always read the files that you
+copy or mount. Use it for an image that refuses `root`, and make the files readable by that user.
 
 ```php
 $definition = $definition->withImageUser();
@@ -279,8 +279,8 @@ $definition = $definition->withImageUser();
 
 #### withoutAutoRemove
 
-Keeps the container and its logs after it stops. By default Docker removes both as soon as it stops. Use it to find why
-a container stops, and remove the container yourself afterwards.
+Keeps the container and its logs after it stops. By default, Docker removes both as soon as it stops. Use it to find why
+a container stops, and remove the container yourself afterward.
 
 ```php
 $definition = $definition->withoutAutoRemove();
