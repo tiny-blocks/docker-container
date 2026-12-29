@@ -139,6 +139,8 @@ A definition always has the same [name](#withname), and Docker accepts each name
 same definition, change the name, as above.
 
 When the container cannot start, receive its files, or become ready, it is removed before the exception reaches you.
+Without a wait, `run` does not check that the container is still up. Wait for `ContainerRunning` when it has no better
+[condition](#conditions).
 
 #### runIfNotExists
 
@@ -340,9 +342,12 @@ $definition = GenericDockerContainer::from(image: 'redis:8-alpine')
 $definition->run()->stopOnShutdown();
 ```
 
-Raises `ContainerWaitTimeout` when the time ends. Raises `ContainerStoppedUnexpectedly`, with the last lines of its
-logs, as soon as the container stops. When Docker removes the logs before they are read, the message tells you to use
-[withoutAutoRemove](#withoutautoremove).
+Raises `ContainerWaitTimeout` when the time ends. A Docker command that a condition runs receives only the time that is
+left, one second at least. One that hangs is given up, and may go on inside the container. The limit is also for a
+container that the condition starts, with the download of its image.
+
+Raises `ContainerStoppedUnexpectedly`, with the last lines of its logs, as soon as the container stops. When Docker
+removes the logs before they are read, the message tells you to use [withoutAutoRemove](#withoutautoremove).
 
 #### withReadiness
 
@@ -378,6 +383,7 @@ $cache = GenericDockerContainer::from(image: 'redis:8-alpine')
 | `LogMessageWritten::containing(message: 'Ready')`    | The logs contain the text.                 |
 | `LogMessageWritten::matching(pattern: '/ready/i')`   | The logs match the regular expression.     |
 | `HealthCheckPassing::ofImage()`                      | The health check of the image passes.      |
+| `ContainerRunning::create()`                         | It is up in two readings, 250 ms apart.    |
 
 `PortListening` and `HttpSuccessful` connect from PHP, so set a [network](#withnetwork) when PHP runs in a container. On
 the host they raise `PortNotMapped` when the port is not [mapped](#withportmapping).
@@ -846,7 +852,7 @@ $execution->getOutput(); # done
 
 `toArguments` returns the command line as a list, and `timeout` the time that the command may take. A command without a
 timeout of its own comes through `execute`, unless the definition has
-[withCommandTimeout](#withpulltimeout-and-withcommandtimeout).
+[withCommandTimeout](#withpulltimeout-and-withcommandtimeout), or it runs inside the check of a wait.
 
 ## FAQ
 
