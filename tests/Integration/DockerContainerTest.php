@@ -9,11 +9,13 @@ use Symfony\Component\Process\Process;
 use TinyBlocks\DockerContainer\Exceptions\ContainerExitUnsuccessful;
 use TinyBlocks\DockerContainer\Exceptions\ContainerNotReusable;
 use TinyBlocks\DockerContainer\Exceptions\ContainerStoppedUnexpectedly;
+use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
 use TinyBlocks\DockerContainer\FlywayDockerContainer;
 use TinyBlocks\DockerContainer\GenericDockerContainer;
 use TinyBlocks\DockerContainer\MySQL\MySQLContainerStarted;
 use TinyBlocks\DockerContainer\MySQLDockerContainer;
 use TinyBlocks\DockerContainer\Waits\Conditions\CommandSuccessful;
+use TinyBlocks\DockerContainer\Waits\Conditions\ContainerRunning;
 use TinyBlocks\DockerContainer\Waits\Conditions\LogMessageWritten;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitForCondition;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitForTime;
@@ -66,6 +68,20 @@ final class DockerContainerTest extends TestCase
         self::assertSame(self::DATABASE, $environmentVariables->getValueBy(key: 'MYSQL_DATABASE'));
     }
 
+    public function testRunWhenContainerStopsAtOnceThenTheWaitForItToRunFails(): void
+    {
+        /** @Given a container that is awaited until it runs */
+        $container = GenericDockerContainer::from(image: 'alpine:3.22')->withWaitAfterStarted(
+            wait: ContainerWaitForCondition::untilSatisfied(condition: ContainerRunning::create())
+        );
+
+        /** @Then an exception telling that the container stopped should be thrown */
+        $this->expectException(ContainerStoppedUnexpectedly::class);
+
+        /** @When it runs a command that ends at once */
+        $container->run(commands: ['true']);
+    }
+
     public function testRunToCompletionWhenCommandSucceedsThenReturnsItsOutput(): void
     {
         /** @Given a container whose command prints a line and exits successfully */
@@ -108,6 +124,32 @@ final class DockerContainerTest extends TestCase
             0,
             new Process(command: ['docker', 'network', 'inspect', sprintf(self::FOREIGN_NETWORK, gethostname())])->run()
         );
+    }
+
+    public function testWaitWhenACommandHangsThenItIsGivenUpAtTheTimeout(): void
+    {
+        /** @Given a wait of two seconds for a command that hangs */
+        $wait = ContainerWaitForCondition::untilSatisfied(
+            condition: CommandSuccessful::running(commands: ['sleep', '50'])
+        )->withTimeout(timeout: Duration::fromSeconds(seconds: 2));
+
+        /** @And a container that is already running */
+        $started = GenericDockerContainer::from(image: 'alpine:3.22')->run(commands: ['sleep', '60']);
+
+        /** @And the moment the wait begins */
+        $begin = hrtime(true);
+
+        try {
+            /** @When the container is awaited */
+            $wait->waitAfter(containerStarted: $started);
+
+            self::fail('ContainerWaitTimeout was expected.');
+        } catch (ContainerWaitTimeout) {
+            /** @Then the wait should end long before the command does */
+            self::assertLessThan(30_000_000_000, (hrtime(true) - $begin));
+        } finally {
+            $started->remove();
+        }
     }
 
     public function testRunIfNotExistsWhenCalledTwiceThenTheSameContainerIsReused(): void

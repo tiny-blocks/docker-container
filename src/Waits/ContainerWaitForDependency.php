@@ -59,8 +59,9 @@ final readonly class ContainerWaitForDependency implements ContainerWaitBeforeSt
     /**
      * Returns a copy of the ContainerWaitForDependency with the timeout replaced.
      *
-     * <p>A check that is still running when the time ends is not interrupted. It ends by itself, or at the timeout of
-     * the command it runs, and the wait succeeds when it passes.</p>
+     * <p>Each Docker command of a check receives only the time that is left, rounded up to a whole second and never
+     * below one. A command that reaches it is given up, not ended, and may go on inside the container. The wait
+     * succeeds when a check that is still running as the time ends passes.</p>
      *
      * @param Duration $timeout The longest time to wait for the condition to hold.
      * @return ContainerWaitForDependency The copy with the new timeout.

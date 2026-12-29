@@ -20,8 +20,9 @@ final readonly class ReadinessPoll
     public function untilReady(): void
     {
         $deadline = Deadline::after(timeout: $this->timeout);
+        $check = new TimedCheck(deadline: $deadline, condition: $this->condition);
 
-        if ($this->condition->isReady()) {
+        if ($check->isReady()) {
             return;
         }
 
@@ -30,12 +31,12 @@ final readonly class ReadinessPoll
         try {
             do {
                 $watch->confirmAlive();
-                $deadline->pause();
+                PollInterval::BETWEEN_CHECKS->pause();
 
                 if ($deadline->hasPassed()) {
                     throw $watch->timeoutAfter(timeout: $this->timeout);
                 }
-            } while (!$this->condition->isReady());
+            } while (!$check->isReady());
         } finally {
             $watch->end();
         }

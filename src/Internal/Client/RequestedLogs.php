@@ -21,7 +21,9 @@ final readonly class RequestedLogs implements LogReadingClient
 
     public static function from(DockerClient $client): LogReadingClient
     {
-        return $client instanceof LogReadingClient ? $client : new RequestedLogs(client: $client);
+        return new DeadlineClient(
+            client: $client instanceof LogReadingClient ? $client : new RequestedLogs(client: $client)
+        );
     }
 
     public function execute(DockerCommand $command): ExecutionCompleted

@@ -71,6 +71,9 @@ final readonly class GenericDockerContainer
      * starts. A container that fails to receive its files, to start, or to satisfy a wait strategy or a
      * condition is removed.</p>
      *
+     * <p>Without a wait strategy or a condition, nothing tells whether the container is still up. Wait for
+     * <code>ContainerRunning</code> when it has no better sign of readiness.</p>
+     *
      * @param array<int, string> $commands The command, and its arguments, the container runs on startup.
      * @return DisposableContainer&InspectableContainer The started container, owned by this process.
      * @throws ContainerIdEmpty If the client reports an empty container ID.

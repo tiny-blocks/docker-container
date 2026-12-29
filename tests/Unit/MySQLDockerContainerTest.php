@@ -990,8 +990,8 @@ final class MySQLDockerContainerTest extends TestCase
         /** @When the container is started */
         $container->run();
 
-        /** @Then the start, the inspection and the readiness check should carry that timeout */
-        self::assertSame([300, 600, 600, 600], $this->client->getRequestedTimeouts());
+        /** @Then the start and the inspection should carry that timeout, and the readiness check the shorter time of its wait */
+        self::assertSame([300, 600, 600, 60], $this->client->getRequestedTimeouts());
     }
 
     public function testGetJdbcUrlWhenMySQLContainerIsSharedThenPointsToItsDatabase(): void
@@ -1035,8 +1035,8 @@ final class MySQLDockerContainerTest extends TestCase
         /** @When the container is started */
         $container->run();
 
-        /** @Then the creation of the container should be bounded by the given pull timeout */
-        self::assertSame([600], $this->client->getRequestedTimeouts());
+        /** @Then the creation should be bounded by the given pull timeout, and the readiness check by the time of its wait */
+        self::assertSame([600, 60], $this->client->getRequestedTimeouts());
     }
 
     public function testRunWhenDatabaseNameCarriesABacktickThenItIsEscapedInTheSetup(): void

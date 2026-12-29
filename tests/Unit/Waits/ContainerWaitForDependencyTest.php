@@ -7,6 +7,7 @@ namespace Test\TinyBlocks\DockerContainer\Unit\Waits;
 use PHPUnit\Framework\TestCase;
 use Test\TinyBlocks\DockerContainer\Unit\ClockMock;
 use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
+use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\Waits\Conditions\ContainerReady;
 use TinyBlocks\DockerContainer\Waits\ContainerWaitForDependency;
 use TinyBlocks\Time\Duration;
@@ -197,6 +198,21 @@ final class ContainerWaitForDependencyTest extends TestCase
             ->waitBefore();
     }
 
+    public function testWaitBeforeWhenDockerFailsBeforeTheDeadlineThenTheFailureIsRaised(): void
+    {
+        /** @Given a condition whose Docker command fails */
+        $condition = $this->createStub(ContainerReady::class);
+        $condition->method('isReady')->willThrowException(
+            DockerCommandExecutionFailed::from(reason: 'docker: not found', command: 'docker exec')
+        );
+
+        /** @Then the failure of the command should be raised */
+        $this->expectException(DockerCommandExecutionFailed::class);
+
+        /** @When waiting for the dependency */
+        ContainerWaitForDependency::untilReady(condition: $condition)->waitBefore();
+    }
+
     public function testWaitBeforeWhenChecksAreSlowThenTheirDurationCountsTowardTheTimeout(): void
     {
         /** @Given a condition that takes half a second to answer and never becomes ready */
@@ -236,5 +252,26 @@ final class ContainerWaitForDependencyTest extends TestCase
 
         /** @When waiting for the dependency */
         $wait->waitBefore();
+    }
+
+    public function testWaitBeforeWhenDockerCommandReachesTheDeadlineThenContainerWaitTimeout(): void
+    {
+        /** @Given a condition whose Docker command is given up when the second ends */
+        $condition = $this->createStub(ContainerReady::class);
+        $condition->method('isReady')->willReturnCallback(
+            static function (): never {
+                ClockMock::advanceBy(nanoseconds: 1_000_000_000);
+
+                throw DockerCommandExecutionFailed::from(reason: 'exceeded the timeout', command: 'docker exec');
+            }
+        );
+
+        /** @Then a timeout exception should be thrown */
+        $this->expectException(ContainerWaitTimeout::class);
+
+        /** @When waiting for the dependency for one second */
+        ContainerWaitForDependency::untilReady(condition: $condition)
+            ->withTimeout(timeout: Duration::fromSeconds(seconds: 1))
+            ->waitBefore();
     }
 }

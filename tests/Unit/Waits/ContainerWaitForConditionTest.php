@@ -19,9 +19,11 @@ use TinyBlocks\DockerContainer\Exceptions\ContainerWaitTimeout;
 use TinyBlocks\DockerContainer\Exceptions\LogPatternInvalid;
 use TinyBlocks\DockerContainer\Exceptions\PortNotMapped;
 use TinyBlocks\DockerContainer\GenericDockerContainer;
+use TinyBlocks\DockerContainer\InspectableContainer;
 use TinyBlocks\DockerContainer\Waits\Conditions\CommandSuccessful;
 use TinyBlocks\DockerContainer\Waits\Conditions\ContainerCondition;
 use TinyBlocks\DockerContainer\Waits\Conditions\ContainerReady;
+use TinyBlocks\DockerContainer\Waits\Conditions\ContainerRunning;
 use TinyBlocks\DockerContainer\Waits\Conditions\HealthCheckPassing;
 use TinyBlocks\DockerContainer\Waits\Conditions\HttpSuccessful;
 use TinyBlocks\DockerContainer\Waits\Conditions\LogMessageWritten;
@@ -74,6 +76,29 @@ final class ContainerWaitForConditionTest extends TestCase
 
         /** @When the container is started */
         $this->container->withWaitAfterStarted(wait: $wait)->run();
+    }
+
+    public function testWaitWhenContainerKeepsRunningThenItIsReady(): void
+    {
+        /** @Given a container that is not running at the first reading */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build(status: 'created'));
+
+        /** @And that is alive after it */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build(status: 'created'));
+
+        /** @And that is then running in two readings */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @When it is started and awaited until it runs */
+        $this->container
+            ->withWaitAfterStarted(
+                wait: ContainerWaitForCondition::untilSatisfied(condition: ContainerRunning::create())
+            )
+            ->run();
+
+        /** @Then it should be handed over after the two readings in a row */
+        self::assertSame(0.5, ClockMock::elapsedInSeconds());
     }
 
     public function testWaitWhenLogsCannotBeReadThenTheyAreReadAgain(): void
@@ -142,6 +167,47 @@ final class ContainerWaitForConditionTest extends TestCase
 
         /** @Then the first connection should end the wait */
         self::assertSame(0.0, ClockMock::elapsedInSeconds());
+    }
+
+    public function testWaitWhenACommandHangsThenItIsGivenUpAtTheTimeout(): void
+    {
+        /** @Given a docker executable whose commands inside the container hang */
+        DockerExecutable::replaceWith(script: sprintf(
+            <<<'SHELL'
+                case "$1" in
+                    create)  echo '%s' ;;
+                    inspect) echo '%s' ;;
+                    logs)    echo booting ;;
+                    exec)    exec sleep 10 ;;
+                esac
+                SHELL,
+            InspectResponseFixture::containerId(),
+            json_encode([InspectResponseFixture::build(hostname: 'awaited')])
+        ));
+
+        /** @And the clock of the machine */
+        ClockMock::release();
+
+        /** @And the moment the wait begins */
+        $begin = hrtime(true);
+
+        try {
+            /** @When the container is started and a command is awaited for one second */
+            GenericDockerContainer::from(image: 'alpine:latest')
+                ->withName(name: 'awaited')
+                ->withReadiness(
+                    timeout: Duration::fromSeconds(seconds: 1),
+                    condition: CommandSuccessful::running(commands: ['ping'])
+                )
+                ->run();
+        } catch (ContainerWaitTimeout $failure) {
+            /** @Then the failure should be the timeout, long before the command would end */
+            self::assertStringStartsWith(
+                'Container readiness check timed out after <1> seconds.',
+                $failure->getMessage()
+            );
+            self::assertLessThan(5_000_000_000, (hrtime(true) - $begin));
+        }
     }
 
     public function testWaitWhenHealthCheckPassesThenTheContainerIsReady(): void
@@ -303,6 +369,25 @@ final class ContainerWaitForConditionTest extends TestCase
         self::assertSame([1.0, 1.0, [0, 100_000], 1.0, [0, 100_000]], SocketMock::timeouts());
     }
 
+    public function testWaitWhenCheckRunsCommandsThenEachReceivesTheTimeLeft(): void
+    {
+        /** @Given a wait of two seconds for a command to succeed */
+        $wait = ContainerWaitForCondition::untilSatisfied(condition: CommandSuccessful::running(commands: ['true']))
+            ->withTimeout(timeout: Duration::fromSeconds(seconds: 2));
+
+        /** @And the command fails four times before it succeeds */
+        array_map(
+            fn(string $output) => $this->client->withDockerExecuteResponse(output: $output, isSuccessful: false),
+            array_fill(0, 4, 'refused')
+        );
+
+        /** @When the container is started */
+        $this->container->withWaitAfterStarted(wait: $wait)->run();
+
+        /** @Then each check should receive the time that is left, in whole seconds rounded up */
+        self::assertSame([2, 2, 2, 2, 1], array_slice($this->client->getRequestedTimeouts(), 1));
+    }
+
     public function testWaitWhenTimeoutElapsesThenTheLogsAreNoLongerFollowed(): void
     {
         /** @Given a Docker client that follows the logs of a container that keeps running */
@@ -384,6 +469,34 @@ final class ContainerWaitForConditionTest extends TestCase
         self::assertFalse(DockerExecutable::followsLogs());
     }
 
+    #[DataProvider('limitsDataProvider')]
+    public function testWaitWhenCommandHasALimitOfItsOwnThenTheSmallerOneApplies(
+        int $limit,
+        int $commandTimeout,
+        int $readinessTimeout
+    ): void {
+        /** @Given a limit for the commands of the container */
+        $container = $this->container->withCommandTimeout(timeout: Duration::fromSeconds(seconds: $commandTimeout));
+
+        /** @And the logs carry the awaited message */
+        $this->client->withDockerLogsResponse(output: 'ready');
+
+        /** @When the container is started and its logs are awaited */
+        $container
+            ->withReadiness(
+                timeout: Duration::fromSeconds(seconds: $readinessTimeout),
+                condition: LogMessageWritten::containing(message: 'ready')
+            )
+            ->withReadiness(
+                timeout: Duration::fromSeconds(seconds: $readinessTimeout),
+                condition: CommandSuccessful::running(commands: ['true'])
+            )
+            ->run();
+
+        /** @Then the smaller of the two limits should apply to the logs and to the command */
+        self::assertSame([$limit, $limit], array_slice($this->client->getRequestedTimeouts(), -2));
+    }
+
     public function testWaitWhenConditionIsNeverSatisfiedThenContainerWaitTimeout(): void
     {
         /** @Given a wait for a message the logs never carry, with the default timeout */
@@ -413,6 +526,23 @@ final class ContainerWaitForConditionTest extends TestCase
 
         /** @When the container is started */
         $this->container->withWaitAfterStarted(wait: $wait)->run();
+    }
+
+    public function testWaitWhenItEndsThenTheCommandsThatFollowAreNoLongerLimited(): void
+    {
+        /** @Given a container that was awaited */
+        $started = $this->container
+            ->withReadiness(
+                timeout: Duration::fromSeconds(seconds: 5),
+                condition: CommandSuccessful::running(commands: ['true'])
+            )
+            ->run();
+
+        /** @When a command runs inside it */
+        $started->executeAfterStarted(commands: ['import']);
+
+        /** @Then only the command of the wait should have received its limit */
+        self::assertSame([5], array_slice($this->client->getRequestedTimeouts(), 1));
     }
 
     public function testWaitWhenAConditionRaisesAnotherFailureThenItIsNotSwallowed(): void
@@ -590,6 +720,56 @@ final class ContainerWaitForConditionTest extends TestCase
         self::assertCount(1, array_keys(DockerExecutable::calls(), 'inspect'));
     }
 
+    public function testWaitWhenReadinessIsLongerThanTheClientDefaultThenTheDefaultApplies(): void
+    {
+        /** @Given the logs carry the awaited message */
+        $this->client->withDockerLogsResponse(output: 'ready');
+
+        /** @When the container is started and its logs are awaited for a longer time than a command may take */
+        $this->container
+            ->withReadiness(
+                timeout: Duration::fromSeconds(seconds: 90),
+                condition: LogMessageWritten::containing(message: 'ready')
+            )
+            ->withReadiness(
+                timeout: Duration::fromSeconds(seconds: 90),
+                condition: CommandSuccessful::running(commands: ['true'])
+            )
+            ->run();
+
+        /** @Then the logs and the command should keep the default limit of a command */
+        self::assertSame([60, 60], array_slice($this->client->getRequestedTimeouts(), -2));
+    }
+
+    #[DataProvider('nestedLimitsDataProvider')]
+    public function testWaitWhenCheckWaitsForAnotherConditionThenTheEarlierDeadlineApplies(
+        int $inner,
+        int $outer,
+        array $limits
+    ): void {
+        /** @Given a condition that waits for a command before it runs one of its own */
+        $condition = new readonly class ($inner) implements ContainerCondition {
+            public function __construct(private int $seconds)
+            {
+            }
+
+            public function isSatisfiedBy(InspectableContainer $container): bool
+            {
+                ContainerWaitForCondition::untilSatisfied(condition: CommandSuccessful::running(commands: ['inner']))
+                    ->withTimeout(timeout: Duration::fromSeconds(seconds: $this->seconds))
+                    ->waitAfter(containerStarted: $container);
+
+                return $container->executeAfterStarted(commands: ['outer'])->isSuccessful();
+            }
+        };
+
+        /** @When the container is started and the condition is awaited */
+        $this->container->withReadiness(timeout: Duration::fromSeconds(seconds: $outer), condition: $condition)->run();
+
+        /** @Then no command should have received more than the wait around it has left */
+        self::assertSame($limits, array_slice($this->client->getRequestedTimeouts(), 1));
+    }
+
     public function testWaitWhenContainerIsAlreadyRemovedThenTheFailureTellsHowToKeepItsLogs(): void
     {
         /** @Given a wait for a command that never succeeds */
@@ -732,6 +912,50 @@ final class ContainerWaitForConditionTest extends TestCase
         $this->container
             ->withWaitAfterStarted(wait: ContainerWaitForDependency::untilReady(condition: $condition))
             ->run();
+    }
+
+    public function testWaitWhenContainerStopsBetweenTwoReadingsThenContainerStoppedUnexpectedly(): void
+    {
+        /** @Given a container that is running at the first reading */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build());
+
+        /** @And that has stopped at the second one */
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build(status: 'exited'));
+        $this->client->withDockerInspectResponse(inspectResult: InspectResponseFixture::build(status: 'exited'));
+
+        /** @Then an exception telling that the container stopped should be thrown */
+        $this->expectException(ContainerStoppedUnexpectedly::class);
+
+        /** @When it is started and awaited until it runs */
+        $this->container
+            ->withWaitAfterStarted(
+                wait: ContainerWaitForCondition::untilSatisfied(condition: ContainerRunning::create())
+            )
+            ->run();
+    }
+
+    public static function limitsDataProvider(): array
+    {
+        return [
+            'Shorter readiness'      => ['limit' => 5, 'commandTimeout' => 20, 'readinessTimeout' => 5],
+            'Shorter command'        => ['limit' => 5, 'commandTimeout' => 5, 'readinessTimeout' => 20],
+            'Command without limit'  => ['limit' => 20, 'commandTimeout' => 0, 'readinessTimeout' => 20],
+            'Readiness without time' => ['limit' => 1, 'commandTimeout' => 20, 'readinessTimeout' => 0],
+            'Readiness without end'  => ['limit' => 20, 'commandTimeout' => 20, 'readinessTimeout' => PHP_INT_MAX],
+            'Both without end'       => [
+                'limit'            => 1_000_000_000,
+                'commandTimeout'   => 0,
+                'readinessTimeout' => PHP_INT_MAX
+            ]
+        ];
+    }
+
+    public static function nestedLimitsDataProvider(): array
+    {
+        return [
+            'Inner wait is shorter' => ['inner' => 3, 'outer' => 10, 'limits' => [3, 10]],
+            'Outer wait is shorter' => ['inner' => 40, 'outer' => 5, 'limits' => [5, 5]]
+        ];
     }
 
     public static function liveStatusesDataProvider(): array

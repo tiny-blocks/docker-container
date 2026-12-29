@@ -6,6 +6,7 @@ namespace TinyBlocks\DockerContainer\Internal\Containers;
 
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
 use TinyBlocks\DockerContainer\Internal\Waits\Deadline;
+use TinyBlocks\DockerContainer\Internal\Waits\PollInterval;
 use TinyBlocks\Time\Duration;
 
 final readonly class NameConflict
@@ -37,7 +38,7 @@ final readonly class NameConflict
             throw $failure;
         }
 
-        $this->deadline->pause();
+        PollInterval::BETWEEN_CHECKS->pause();
 
         return null;
     }

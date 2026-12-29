@@ -16,7 +16,7 @@ use TinyBlocks\Time\Duration;
 
 final readonly class CommandLineDockerClient implements LogReadingClient
 {
-    private const int DEFAULT_TIMEOUT_IN_SECONDS = 60;
+    public const int DEFAULT_TIMEOUT_IN_SECONDS = 60;
 
     public function execute(DockerCommand $command): ExecutionCompleted
     {
