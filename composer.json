@@ -30,7 +30,7 @@
         "php": "^8.5",
         "symfony/process": "^7.4.5 || ^8.1",
         "tiny-blocks/collection": "^2.6",
-        "tiny-blocks/ksuid": "^3.0",
+        "tiny-blocks/ksuid": "^4.0",
         "tiny-blocks/time": "^2.7"
     },
     "require-dev": {
