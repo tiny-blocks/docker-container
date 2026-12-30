@@ -45,7 +45,7 @@ final readonly class DatabaseSetup
 
         if (!$execution->isSuccessful()) {
             throw DockerCommandExecutionFailed::from(
-                reason: $execution->getOutput(),
+                reason: $execution->output(),
                 command: CommandText::from(arguments: $commands)->toString()
             );
         }

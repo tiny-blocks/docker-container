@@ -28,14 +28,24 @@ final readonly class Shared implements InspectableContainer, SharedContainer, Wa
         return new Shared(origin: Origin::CREATED, containerStarted: $containerStarted);
     }
 
+    public function id(): string
+    {
+        return $this->containerStarted->id();
+    }
+
+    public function logs(): string
+    {
+        return $this->containerStarted->logs();
+    }
+
+    public function name(): string
+    {
+        return $this->containerStarted->name();
+    }
+
     public function stop(Duration $gracePeriod): ExecutionCompleted
     {
         return $this->containerStarted->stop(gracePeriod: $gracePeriod);
-    }
-
-    public function getId(): string
-    {
-        return $this->containerStarted->getId();
     }
 
     public function watch(): ContainerWatch
@@ -43,14 +53,9 @@ final readonly class Shared implements InspectableContainer, SharedContainer, Wa
         return $this->containerStarted->watch();
     }
 
-    public function getLogs(): string
+    public function address(): Address
     {
-        return $this->containerStarted->getLogs();
-    }
-
-    public function getName(): string
-    {
-        return $this->containerStarted->getName();
+        return $this->containerStarted->address();
     }
 
     public function isHealthy(): bool
@@ -68,14 +73,9 @@ final readonly class Shared implements InspectableContainer, SharedContainer, Wa
         return $this->origin->isReused();
     }
 
-    public function getAddress(): Address
+    public function mappedPorts(): MappedPorts
     {
-        return $this->containerStarted->getAddress();
-    }
-
-    public function getMappedPorts(): MappedPorts
-    {
-        return $this->containerStarted->getMappedPorts();
+        return $this->containerStarted->mappedPorts();
     }
 
     public function executeAfterStarted(array $commands): ExecutionCompleted
@@ -83,8 +83,8 @@ final readonly class Shared implements InspectableContainer, SharedContainer, Wa
         return $this->containerStarted->executeAfterStarted(commands: $commands);
     }
 
-    public function getEnvironmentVariables(): EnvironmentVariables
+    public function environmentVariables(): EnvironmentVariables
     {
-        return $this->containerStarted->getEnvironmentVariables();
+        return $this->containerStarted->environmentVariables();
     }
 }

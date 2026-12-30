@@ -31,10 +31,10 @@
         - [ContainerWaitForTime](#containerwaitfortime)
     + [Using a started container](#using-a-started-container)
         - [executeAfterStarted](#executeafterstarted)
-        - [getAddress](#getaddress)
-        - [getMappedPorts](#getmappedports)
-        - [getEnvironmentVariables](#getenvironmentvariables)
-        - [getLogs](#getlogs)
+        - [address](#address)
+        - [mappedPorts](#mappedports)
+        - [environmentVariables](#environmentvariables)
+        - [logs](#logs)
         - [isRunning and isHealthy](#isrunning-and-ishealthy)
         - [stop](#stop)
         - [remove and stopOnShutdown](#remove-and-stoponshutdown)
@@ -43,7 +43,7 @@
         - [withEphemeralStorage](#withephemeralstorage)
         - [withoutTimezoneNames](#withouttimezonenames)
         - [withReadinessTimeout](#withreadinesstimeout)
-        - [getJdbcUrl](#getjdbcurl)
+        - [jdbcUrl](#jdbcurl)
     + [Flyway](#flyway)
         - [withSource](#withsource)
         - [withMigrations](#withmigrations)
@@ -103,8 +103,8 @@ $redis = $definition->run();
 $redis->stopOnShutdown();
 
 # Connect to it.
-$host = $redis->getAddress()->getHostForConnection();
-$port = $redis->getMappedPorts()->connectionPortOf(portOnContainer: 6379);
+$host = $redis->address()->hostForConnection();
+$port = $redis->mappedPorts()->connectionPortOf(portOnContainer: 6379);
 $connection = stream_socket_client(sprintf('tcp://%s:%d', $host, $port));
 
 fwrite($connection, "PING\r\n");
@@ -190,7 +190,7 @@ use TinyBlocks\Time\Duration;
 $execution = GenericDockerContainer::from(image: 'alpine:3.24')
     ->runToCompletion(timeout: Duration::fromSeconds(seconds: 60), commands: ['echo', 'done']);
 
-$execution->getOutput(); # done
+$execution->output(); # done
 ```
 
 Raises `ContainerExitUnsuccessful`, with the error output, when the status is not zero. Raises `ContainerWaitTimeout`
@@ -228,7 +228,7 @@ $definition = $definition->withNetwork(name: 'orders');
 #### withPortMapping
 
 Maps a port of the host to a port of the container. `0` picks a free port of the host, so parallel runs do not collide.
-Call it once for each port. [getMappedPorts](#getmappedports) tells which port was picked.
+Call it once for each port. [mappedPorts](#mappedports) tells which port was picked.
 
 ```php
 $definition = $definition->withPortMapping(portOnHost: 0, portOnContainer: 6379);
@@ -493,53 +493,53 @@ $redis->stopOnShutdown();
 $execution = $redis->executeAfterStarted(commands: ['redis-cli', 'ping']);
 
 $execution->isSuccessful(); # true
-$execution->getOutput();    # PONG
+$execution->output();    # PONG
 ```
 
-When the command fails, `getOutput` has its error output, or its normal output when it wrote no error.
+When the command fails, `output` has its error output, or its normal output when it wrote no error.
 
-#### getAddress
+#### address
 
 Tells where to connect. On the host you connect to `127.0.0.1` and to the mapped port. Inside Docker you connect to the
 name of the container and to its own port. The methods in bold choose for you.
 
-| Method                                             | Returns                                              |
-|----------------------------------------------------|------------------------------------------------------|
-| **`getHostForConnection()`**                       | The host to connect to.                              |
-| **`getPorts()->getPortForConnection()`**           | The port to connect to, of the first port.           |
-| `getHostname()`, `getIp()`                         | The name and the IP inside Docker.                   |
-| `getPorts()->firstHostPort()`, `hostPorts()`       | The first mapped port of the host, or all of them.   |
-| `getPorts()->firstExposedPort()`, `exposedPorts()` | The first port inside the container, or all of them. |
+| Method                                          | Returns                                              |
+|-------------------------------------------------|------------------------------------------------------|
+| **`hostForConnection()`**                       | The host to connect to.                              |
+| **`ports()->portForConnection()`**              | The port to connect to, of the first port.           |
+| `hostname()`, `ip()`                            | The name and the IP inside Docker.                   |
+| `ports()->firstHostPort()`, `hostPorts()`       | The first mapped port of the host, or all of them.   |
+| `ports()->firstExposedPort()`, `exposedPorts()` | The first port inside the container, or all of them. |
 
 ```php
-$redis->getAddress()->getPorts()->firstExposedPort(); # 6379
+$redis->address()->ports()->firstExposedPort(); # 6379
 ```
 
-#### getMappedPorts
+#### mappedPorts
 
 Finds a port by the one inside the container. Use it when there is more than one.
 
 ```php
-$redis->getMappedPorts()->connectionPortOf(portOnContainer: 6379); # 6379 inside Docker, such as 49154 on the host.
-$redis->getMappedPorts()->hostPortOf(portOnContainer: 6379);       # The port of the host, such as 49154.
-$redis->getMappedPorts()->hostPortOf(portOnContainer: 80);         # null, it is not mapped.
+$redis->mappedPorts()->connectionPortOf(portOnContainer: 6379); # 6379 inside Docker, such as 49154 on the host.
+$redis->mappedPorts()->hostPortOf(portOnContainer: 6379);       # The port of the host, such as 49154.
+$redis->mappedPorts()->hostPortOf(portOnContainer: 80);         # null, it is not mapped.
 ```
 
-#### getEnvironmentVariables
+#### environmentVariables
 
 Reads a variable, the ones of the image included. It is empty when it is not set.
 
 ```php
-$redis->getEnvironmentVariables()->getValueBy(key: 'APP_ENV'); # testing
+$redis->environmentVariables()->valueBy(key: 'APP_ENV'); # testing
 ```
 
-#### getLogs
+#### logs
 
 Returns everything the container wrote so far, to both outputs. **The logs disappear when the container stops,** unless
 you use [withoutAutoRemove](#withoutautoremove).
 
 ```php
-str_contains($redis->getLogs(), 'Ready to accept connections'); # true
+str_contains($redis->logs(), 'Ready to accept connections'); # true
 ```
 
 #### isRunning and isHealthy
@@ -551,7 +551,7 @@ $redis->isRunning(); # true
 $redis->isHealthy(); # false
 ```
 
-`getId` and `getName` identify it.
+`id` and `name` identify it.
 
 #### stop
 
@@ -596,9 +596,9 @@ $mySQL = $definition->run();
 $mySQL->stopOnShutdown();
 
 $template = 'mysql:host=%s;port=%d;dbname=orders';
-$address = $mySQL->getAddress();
+$address = $mySQL->address();
 $connection = new PDO(
-    sprintf($template, $address->getHostForConnection(), $address->getPorts()->getPortForConnection()),
+    sprintf($template, $address->hostForConnection(), $address->ports()->portForConnection()),
     'root',
     'root'
 );
@@ -610,13 +610,13 @@ Raises `ContainerStoppedUnexpectedly` when MySQL stops while it starts, as it do
 
 #### Database and users
 
-| Method                         | Sets                                                                      |
-|--------------------------------|---------------------------------------------------------------------------|
-| `withDatabase`                 | The database to create.                                                   |
-| `withRootPassword`             | The password of `root`. It is required.                                   |
-| `withUsername`, `withPassword` | Another user with access to the database, and its password. Set both.     |
-| `withGrantedHosts`             | More hosts for `root`. Without a list, `%` and `172.%`.                   |
-| `withTimezone`                 | The time zone, such as `America/Sao_Paulo`.                               |
+| Method                         | Sets                                                                  |
+|--------------------------------|-----------------------------------------------------------------------|
+| `withDatabase`                 | The database to create.                                               |
+| `withRootPassword`             | The password of `root`. It is required.                               |
+| `withUsername`, `withPassword` | Another user with access to the database, and its password. Set both. |
+| `withGrantedHosts`             | More hosts for `root`. Without a list, `%` and `172.%`.               |
+| `withTimezone`                 | The time zone, such as `America/Sao_Paulo`.                           |
 
 ```php
 $definition = $definition->withUsername(user: 'app')->withPassword(password: 'secret');
@@ -625,7 +625,7 @@ $definition = $definition->withUsername(user: 'app')->withPassword(password: 'se
 `withGrantedHosts` closes nothing, since the image accepts `root` from any host. To restrict `root` to the hosts of the
 list, also set the variable `MYSQL_ROOT_HOST` to `localhost`.
 
-The values stay readable through [getEnvironmentVariables](#getenvironmentvariables), as `MYSQL_DATABASE`, `MYSQL_USER`,
+The values stay readable through [environmentVariables](#environmentvariables), as `MYSQL_DATABASE`, `MYSQL_USER`,
 `MYSQL_PASSWORD`, and `MYSQL_ROOT_PASSWORD`.
 
 #### withEphemeralStorage
@@ -650,12 +650,12 @@ Sets how long to wait for connections, 60 seconds by default. Raises `ContainerW
 $definition = $definition->withReadinessTimeout(timeout: Duration::fromMinutes(minutes: 2));
 ```
 
-#### getJdbcUrl
+#### jdbcUrl
 
 Returns the URL for a JDBC client in the same Docker network. Pass `options` to replace the default ones.
 
 ```php
-$url = $mySQL->getJdbcUrl(options: ['useSSL' => 'false']);
+$url = $mySQL->jdbcUrl(options: ['useSSL' => 'false']);
 # jdbc:mysql://<name of the container>:3306/orders?useSSL=false
 ```
 
@@ -821,7 +821,7 @@ final readonly class Answer implements ExecutionCompleted
     {
     }
 
-    public function getOutput(): string
+    public function output(): string
     {
         return $this->output;
     }
@@ -849,7 +849,7 @@ final readonly class FakeDockerClient implements DockerClient
 $execution = GenericDockerContainer::from(image: 'alpine:3.24', client: new FakeDockerClient())
     ->runToCompletion(timeout: Duration::fromSeconds(seconds: 60));
 
-$execution->getOutput(); # done
+$execution->output(); # done
 ```
 
 `toArguments` returns the command line as a list, and `timeout` the time that the command may take. A command without a

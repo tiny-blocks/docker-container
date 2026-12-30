@@ -54,7 +54,7 @@ final class MySQLDockerContainerTest extends TestCase
         self::assertTrue($stopped->isSuccessful());
     }
 
-    public function testGetLogsWhenMySQLIsStartedThenReturnsWhatItWrote(): void
+    public function testLogsWhenMySQLIsStartedThenReturnsWhatItWrote(): void
     {
         /** @Given a running MySQL container */
         $started = RunningMySQLContainer::startWith(client: $this->client, database: 'logs', hostname: 'logs-db');
@@ -63,10 +63,26 @@ final class MySQLDockerContainerTest extends TestCase
         $this->client->withDockerLogsResponse(output: 'ready for connections');
 
         /** @When the logs are read */
-        $logs = $started->getLogs();
+        $logs = $started->logs();
 
         /** @Then they should carry that line */
         self::assertSame('ready for connections', $logs);
+    }
+
+    public function testJdbcUrlWhenNoPortIsExposedThenDefaultsToPort3306(): void
+    {
+        /** @Given a running MySQL container with no exposed ports */
+        $started = RunningMySQLContainer::startWith(
+            client: $this->client,
+            database: 'test_adm',
+            hostname: 'test-db'
+        );
+
+        /** @When getting the JDBC URL */
+        $jdbcUrl = $started->jdbcUrl(options: []);
+
+        /** @Then the URL should use the default MySQL port 3306 */
+        self::assertSame('jdbc:mysql://test-db:3306/test_adm', $jdbcUrl);
     }
 
     public function testRunWhenFilesAreRegisteredThenMySQLContainerStarts(): void
@@ -95,16 +111,36 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->run();
 
         /** @Then the container should be running with copy instructions executed */
-        self::assertSame('copy-db', $started->getName());
+        self::assertSame('copy-db', $started->name());
 
         /** @And the docker cp command should have been executed */
-        $commandLines = $this->client->getExecutedCommandLines();
+        $commandLines = $this->client->executedCommandLines();
 
         self::assertNotEmpty(
             array_filter(
                 $commandLines,
                 static fn(string $line): bool => str_contains($line, 'docker cp') && str_contains($line, '/host/init')
             )
+        );
+    }
+
+    public function testJdbcUrlWhenCustomOptionsAreGivenThenUrlCarriesThem(): void
+    {
+        /** @Given a running MySQL container */
+        $started = RunningMySQLContainer::startWith(
+            client: $this->client,
+            database: 'test_adm',
+            hostname: 'test-db',
+            port: 3306
+        );
+
+        /** @When getting the JDBC URL with custom options */
+        $jdbcUrl = $started->jdbcUrl(options: ['connectTimeout' => '5000', 'useSSL' => 'true']);
+
+        /** @Then the URL should include the custom options */
+        self::assertSame(
+            'jdbc:mysql://test-db:3306/test_adm?connectTimeout=5000&useSSL=true',
+            $jdbcUrl
         );
     }
 
@@ -122,25 +158,26 @@ final class MySQLDockerContainerTest extends TestCase
         $started->remove();
 
         /** @Then the docker rm command should have been executed */
-        $commandLines = $this->client->getExecutedCommandLines();
+        $commandLines = $this->client->executedCommandLines();
         $removeCommand = $commandLines[5];
 
         self::assertStringContainsString('docker rm --force --volumes', $removeCommand);
     }
 
-    public function testGetJdbcUrlWhenNoPortIsExposedThenDefaultsToPort3306(): void
+    public function testJdbcUrlWhenNoOptionsAreGivenThenUrlHasNoQueryString(): void
     {
-        /** @Given a running MySQL container with no exposed ports */
+        /** @Given a running MySQL container */
         $started = RunningMySQLContainer::startWith(
             client: $this->client,
             database: 'test_adm',
-            hostname: 'test-db'
+            hostname: 'test-db',
+            port: 3306
         );
 
-        /** @When getting the JDBC URL */
-        $jdbcUrl = $started->getJdbcUrl(options: []);
+        /** @When getting the JDBC URL with empty options */
+        $jdbcUrl = $started->jdbcUrl(options: []);
 
-        /** @Then the URL should use the default MySQL port 3306 */
+        /** @Then the URL should not include any query string */
         self::assertSame('jdbc:mysql://test-db:3306/test_adm', $jdbcUrl);
     }
 
@@ -164,6 +201,21 @@ final class MySQLDockerContainerTest extends TestCase
         self::assertTrue($stopped->isSuccessful());
     }
 
+    public function testLogsWhenMySQLContainerIsSharedThenReturnsWhatItWrote(): void
+    {
+        /** @Given a reused MySQL container */
+        $started = SharedMySQLContainer::reusedWith(client: $this->client, database: 'logs', hostname: 'logs-db');
+
+        /** @And MySQL wrote a line */
+        $this->client->withDockerLogsResponse(output: 'ready for connections');
+
+        /** @When the logs are read */
+        $logs = $started->logs();
+
+        /** @Then they should carry that line */
+        self::assertSame('ready for connections', $logs);
+    }
+
     public function testRunWhenCreateOptionIsAddedThenCreateCommandCarriesIt(): void
     {
         /** @Given a MySQL container with an option that has no method of its own */
@@ -180,27 +232,7 @@ final class MySQLDockerContainerTest extends TestCase
         $container->run();
 
         /** @Then the create command should carry the option */
-        self::assertContains('--platform=linux/amd64', $this->client->getExecutedArguments()[0]);
-    }
-
-    public function testGetJdbcUrlWhenCustomOptionsAreGivenThenUrlCarriesThem(): void
-    {
-        /** @Given a running MySQL container */
-        $started = RunningMySQLContainer::startWith(
-            client: $this->client,
-            database: 'test_adm',
-            hostname: 'test-db',
-            port: 3306
-        );
-
-        /** @When getting the JDBC URL with custom options */
-        $jdbcUrl = $started->getJdbcUrl(options: ['connectTimeout' => '5000', 'useSSL' => 'true']);
-
-        /** @Then the URL should include the custom options */
-        self::assertSame(
-            'jdbc:mysql://test-db:3306/test_adm?connectTimeout=5000&useSSL=true',
-            $jdbcUrl
-        );
+        self::assertContains('--platform=linux/amd64', $this->client->executedArguments()[0]);
     }
 
     public function testInspectionWhenMySQLIsStartedThenItFollowsTheContainer(): void
@@ -222,11 +254,28 @@ final class MySQLDockerContainerTest extends TestCase
         $state = [
             $started->isHealthy(),
             $started->isRunning(),
-            $started->getMappedPorts()->hostPortOf(portOnContainer: 3306)
+            $started->mappedPorts()->hostPortOf(portOnContainer: 3306)
         ];
 
         /** @Then the answers should be those of the container */
         self::assertSame([true, true, null], $state);
+    }
+
+    public function testJdbcUrlWhenAnotherPortIsExposedThenUsesTheExposedPort(): void
+    {
+        /** @Given a running MySQL container with a non-default port */
+        $started = RunningMySQLContainer::startWith(
+            client: $this->client,
+            database: 'test_adm',
+            hostname: 'custom-port-db',
+            port: 3307
+        );
+
+        /** @When getting the JDBC URL */
+        $jdbcUrl = $started->jdbcUrl(options: []);
+
+        /** @Then the URL should use the exposed port 3307 instead of the default 3306 */
+        self::assertSame('jdbc:mysql://custom-port-db:3307/test_adm', $jdbcUrl);
     }
 
     public function testRunIfNotExistsWhenContainerExistsThenStartedWasReused(): void
@@ -277,7 +326,7 @@ final class MySQLDockerContainerTest extends TestCase
         $container->run();
 
         /** @Then the MySQL data directory should be a tmpfs mount */
-        self::assertStringContainsString('--tmpfs /var/lib/mysql', $this->client->getExecutedCommandLines()[0]);
+        self::assertStringContainsString('--tmpfs /var/lib/mysql', $this->client->executedCommandLines()[0]);
     }
 
     public function testRunWhenMySQLNeverBecomesReadyThenContainerWaitTimeout(): void
@@ -338,7 +387,7 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->run();
 
         /** @Then the container should start without errors */
-        self::assertSame('no-db', $started->getName());
+        self::assertSame('no-db', $started->name());
     }
 
     public function testRunWhenPasswordCarriesQuotesThenItIsEscapedInTheSetup(): void
@@ -360,30 +409,13 @@ final class MySQLDockerContainerTest extends TestCase
         $container->run();
 
         /** @Then both literals should be escaped, while the password of the client stays as it is */
-        $setup = array_last($this->client->getExecutedArguments());
+        $setup = array_last($this->client->executedArguments());
         self::assertSame("MYSQL_PWD=p'a\\b", $setup[4]);
         self::assertSame(
             "CREATE USER IF NOT EXISTS 'root'@'o''host' IDENTIFIED BY 'p''a\\\\b'; "
             . "GRANT ALL PRIVILEGES ON *.* TO 'root'@'o''host' WITH GRANT OPTION; FLUSH PRIVILEGES;",
             $setup[8]
         );
-    }
-
-    public function testGetJdbcUrlWhenNoOptionsAreGivenThenUrlHasNoQueryString(): void
-    {
-        /** @Given a running MySQL container */
-        $started = RunningMySQLContainer::startWith(
-            client: $this->client,
-            database: 'test_adm',
-            hostname: 'test-db',
-            port: 3306
-        );
-
-        /** @When getting the JDBC URL with empty options */
-        $jdbcUrl = $started->getJdbcUrl(options: []);
-
-        /** @Then the URL should not include any query string */
-        self::assertSame('jdbc:mysql://test-db:3306/test_adm', $jdbcUrl);
     }
 
     public function testRunWhenMySQLNeverBecomesReadyThenTheContainerIsRemoved(): void
@@ -417,7 +449,7 @@ final class MySQLDockerContainerTest extends TestCase
             /** @Then the container should be removed, since no one holds it */
             self::assertContains(
                 sprintf('docker rm --force --volumes %s', InspectResponseFixture::shortContainerId()),
-                $this->client->getExecutedCommandLines()
+                $this->client->executedCommandLines()
             );
         }
     }
@@ -452,22 +484,53 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->run();
 
         /** @Then the container should start successfully */
-        self::assertSame('timeout-db', $started->getName());
+        self::assertSame('timeout-db', $started->name());
     }
 
-    public function testGetLogsWhenMySQLContainerIsSharedThenReturnsWhatItWrote(): void
+    public function testAddressWhenMySQLIsStartedThenReturnsTheContainerAddress(): void
     {
-        /** @Given a reused MySQL container */
-        $started = SharedMySQLContainer::reusedWith(client: $this->client, database: 'logs', hostname: 'logs-db');
+        /** @Given a running MySQL container */
+        $started = RunningMySQLContainer::startWith(
+            client: $this->client,
+            database: 'test_adm',
+            hostname: 'address-db',
+            port: 3306
+        );
 
-        /** @And MySQL wrote a line */
-        $this->client->withDockerLogsResponse(output: 'ready for connections');
+        /** @When getting the container address */
+        $address = $started->address();
 
-        /** @When the logs are read */
-        $logs = $started->getLogs();
+        /** @Then the address should delegate correctly */
+        self::assertSame('address-db', $address->hostname());
+        self::assertSame('172.22.0.2', $address->ip());
+        self::assertSame(3306, $address->ports()->firstExposedPort());
+        self::assertSame([3306], $address->ports()->exposedPorts());
+    }
 
-        /** @Then they should carry that line */
-        self::assertSame('ready for connections', $logs);
+    #[DataProvider('databasesDataProvider')]
+    public function testJdbcUrlWhenReusedThenPointsToTheDatabaseOfTheDefinition(string $defined, string $url): void
+    {
+        /** @Given a MySQL container */
+        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
+            ->withName(name: 'shared-db')
+            ->withEnvironmentVariable(key: 'MYSQL_DATABASE', value: $defined);
+
+        /** @And the lookup finds a container started with the database "orders" */
+        $this->client->withDockerLookupResponse(
+            inspectResult: InspectResponseFixture::build(
+                hostname: 'shared-db',
+                environment: ['MYSQL_DATABASE=orders', 'MYSQL_ROOT_PASSWORD=root']
+            )
+        );
+
+        /** @When the JDBC URL of the reused container is read */
+        $started = $container->runIfNotExists();
+
+        /** @Then it should carry the database of the definition, or the one of the container when it names none */
+        self::assertSame($url, $started->jdbcUrl(options: []));
+
+        /** @And the environment variables should stay the ones of the container */
+        self::assertSame('orders', $started->environmentVariables()->valueBy(key: 'MYSQL_DATABASE'));
     }
 
     public function testRunWhenEphemeralStorageThenServerStartsWithoutBinaryLog(): void
@@ -498,25 +561,24 @@ final class MySQLDockerContainerTest extends TestCase
         /** @Then the MySQL server should start without the binary log */
         self::assertSame(
             ['mysql:8.4', '--skip-log-bin'],
-            array_slice($this->client->getExecutedArguments()[0], -2)
+            array_slice($this->client->executedArguments()[0], -2)
         );
     }
 
-    public function testGetJdbcUrlWhenAnotherPortIsExposedThenUsesTheExposedPort(): void
+    public function testJdbcUrlWhenMySQLContainerIsSharedThenPointsToItsDatabase(): void
     {
-        /** @Given a running MySQL container with a non-default port */
-        $started = RunningMySQLContainer::startWith(
+        /** @Given a MySQL container reused from another process */
+        $started = SharedMySQLContainer::reusedWith(
             client: $this->client,
-            database: 'test_adm',
-            hostname: 'custom-port-db',
-            port: 3307
+            database: 'shared_adm',
+            hostname: 'shared-db'
         );
 
         /** @When getting the JDBC URL */
-        $jdbcUrl = $started->getJdbcUrl(options: []);
+        $jdbcUrl = $started->jdbcUrl(options: []);
 
-        /** @Then the URL should use the exposed port 3307 instead of the default 3306 */
-        self::assertSame('jdbc:mysql://custom-port-db:3307/test_adm', $jdbcUrl);
+        /** @Then the URL should point to the database of the shared container */
+        self::assertSame('jdbc:mysql://shared-db:3306/shared_adm', $jdbcUrl);
     }
 
     #[DataProvider('passwordsDataProvider')]
@@ -606,40 +668,40 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->run();
 
         /** @Then it should return a MySQLContainerStarted instance */
-        self::assertSame('test-db', $started->getName());
-        self::assertSame(InspectResponseFixture::shortContainerId(), $started->getId());
+        self::assertSame('test-db', $started->name());
+        self::assertSame(InspectResponseFixture::shortContainerId(), $started->id());
 
         /** @And the environment variables should be accessible */
         self::assertSame(
             'test_adm',
-            $started->getEnvironmentVariables()->getValueBy(
+            $started->environmentVariables()->valueBy(
                 key: 'MYSQL_DATABASE'
             )
         );
         self::assertSame(
             'app_user',
-            $started->getEnvironmentVariables()->getValueBy(
+            $started->environmentVariables()->valueBy(
                 key: 'MYSQL_USER'
             )
         );
         self::assertSame(
             'secret',
-            $started->getEnvironmentVariables()->getValueBy(
+            $started->environmentVariables()->valueBy(
                 key: 'MYSQL_PASSWORD'
             )
         );
         self::assertSame(
             'root',
-            $started->getEnvironmentVariables()->getValueBy(
+            $started->environmentVariables()->valueBy(
                 key: 'MYSQL_ROOT_PASSWORD'
             )
         );
 
         /** @And the port should be exposed */
-        self::assertSame(3306, $started->getAddress()->getPorts()->firstExposedPort());
+        self::assertSame(3306, $started->address()->ports()->firstExposedPort());
 
         /** @And the docker run command should reflect delegated configuration */
-        $commandLines = $this->client->getExecutedCommandLines();
+        $commandLines = $this->client->executedCommandLines();
         $runCommand = $commandLines[1];
 
         self::assertStringNotContainsString('--rm', $runCommand);
@@ -696,7 +758,7 @@ final class MySQLDockerContainerTest extends TestCase
         $container->run();
 
         /** @Then no grant should have been issued */
-        self::assertStringNotContainsString('GRANT', implode(PHP_EOL, $this->client->getExecutedCommandLines()));
+        self::assertStringNotContainsString('GRANT', implode(PHP_EOL, $this->client->executedCommandLines()));
     }
 
     public function testRunWhenDatabaseSetupFailsThenDockerCommandExecutionFailed(): void
@@ -769,52 +831,6 @@ final class MySQLDockerContainerTest extends TestCase
         $container->run();
     }
 
-    public function testGetAddressWhenMySQLIsStartedThenReturnsTheContainerAddress(): void
-    {
-        /** @Given a running MySQL container */
-        $started = RunningMySQLContainer::startWith(
-            client: $this->client,
-            database: 'test_adm',
-            hostname: 'address-db',
-            port: 3306
-        );
-
-        /** @When getting the container address */
-        $address = $started->getAddress();
-
-        /** @Then the address should delegate correctly */
-        self::assertSame('address-db', $address->getHostname());
-        self::assertSame('172.22.0.2', $address->getIp());
-        self::assertSame(3306, $address->getPorts()->firstExposedPort());
-        self::assertSame([3306], $address->getPorts()->exposedPorts());
-    }
-
-    #[DataProvider('databasesDataProvider')]
-    public function testGetJdbcUrlWhenReusedThenPointsToTheDatabaseOfTheDefinition(string $defined, string $url): void
-    {
-        /** @Given a MySQL container */
-        $container = MySQLDockerContainer::from(image: 'mysql:8.4', client: $this->client)
-            ->withName(name: 'shared-db')
-            ->withEnvironmentVariable(key: 'MYSQL_DATABASE', value: $defined);
-
-        /** @And the lookup finds a container started with the database "orders" */
-        $this->client->withDockerLookupResponse(
-            inspectResult: InspectResponseFixture::build(
-                hostname: 'shared-db',
-                environment: ['MYSQL_DATABASE=orders', 'MYSQL_ROOT_PASSWORD=root']
-            )
-        );
-
-        /** @When the JDBC URL of the reused container is read */
-        $started = $container->runIfNotExists();
-
-        /** @Then it should carry the database of the definition, or the one of the container when it names none */
-        self::assertSame($url, $started->getJdbcUrl(options: []));
-
-        /** @And the environment variables should stay the ones of the container */
-        self::assertSame('orders', $started->getEnvironmentVariables()->getValueBy(key: 'MYSQL_DATABASE'));
-    }
-
     public function testRunIfNotExistsWhenContainerIsNewThenWaitsUntilMySQLIsReady(): void
     {
         /** @Given a MySQL container that does not exist yet */
@@ -852,7 +868,7 @@ final class MySQLDockerContainerTest extends TestCase
             ],
             array_values(
                 array_filter(
-                    $this->client->getExecutedCommandLines(),
+                    $this->client->executedCommandLines(),
                     static fn(string $commandLine): bool => str_starts_with($commandLine, 'docker exec')
                 )
             )
@@ -916,10 +932,10 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->run();
 
         /** @Then the container should start without errors */
-        self::assertSame('no-grants', $started->getName());
+        self::assertSame('no-grants', $started->name());
 
         /** @And the setup should include CREATE DATABASE but no GRANT statements */
-        $commandLines = $this->client->getExecutedCommandLines();
+        $commandLines = $this->client->executedCommandLines();
         $setupCommand = $commandLines[4];
 
         self::assertStringContainsString('CREATE DATABASE IF NOT EXISTS `test_db`', $setupCommand);
@@ -972,7 +988,7 @@ final class MySQLDockerContainerTest extends TestCase
         $container->run();
 
         /** @Then the create command should carry the setting of the image */
-        self::assertContains('MYSQL_INITDB_SKIP_TZINFO=1', $this->client->getExecutedArguments()[0]);
+        self::assertContains('MYSQL_INITDB_SKIP_TZINFO=1', $this->client->executedArguments()[0]);
     }
 
     public function testWithCommandTimeoutThenBoundsTheCommandsOfTheMySQLContainer(): void
@@ -991,23 +1007,32 @@ final class MySQLDockerContainerTest extends TestCase
         $container->run();
 
         /** @Then the start and the inspection should carry that timeout, and the readiness check the shorter time of its wait */
-        self::assertSame([300, 600, 600, 60], $this->client->getRequestedTimeouts());
+        self::assertSame([300, 600, 600, 60], $this->client->requestedTimeouts());
     }
 
-    public function testGetJdbcUrlWhenMySQLContainerIsSharedThenPointsToItsDatabase(): void
+    public function testJdbcUrlWhenOptionsAreOmittedThenUrlCarriesTheDefaultOptions(): void
     {
-        /** @Given a MySQL container reused from another process */
-        $started = SharedMySQLContainer::reusedWith(
+        /** @Given a running MySQL container */
+        $started = RunningMySQLContainer::startWith(
             client: $this->client,
-            database: 'shared_adm',
-            hostname: 'shared-db'
+            database: 'test_adm',
+            hostname: 'test-db',
+            port: 3306
         );
 
-        /** @When getting the JDBC URL */
-        $jdbcUrl = $started->getJdbcUrl(options: []);
+        /** @When getting the JDBC URL with default options */
+        $jdbcUrl = $started->jdbcUrl();
 
-        /** @Then the URL should point to the database of the shared container */
-        self::assertSame('jdbc:mysql://shared-db:3306/shared_adm', $jdbcUrl);
+        /** @Then the URL should include default JDBC options */
+        $options = implode('&', [
+            'useSSL=false',
+            'useUnicode=yes',
+            'characterEncoding=UTF-8',
+            'allowPublicKeyRetrieval=true'
+        ]);
+        $template = 'jdbc:mysql://test-db:3306/test_adm?%s';
+
+        self::assertSame(sprintf($template, $options), $jdbcUrl);
     }
 
     public function testRunWhenPullTimeoutIsGivenThenContainerCreationIsBoundedByIt(): void
@@ -1036,7 +1061,7 @@ final class MySQLDockerContainerTest extends TestCase
         $container->run();
 
         /** @Then the creation should be bounded by the given pull timeout, and the readiness check by the time of its wait */
-        self::assertSame([600, 60], $this->client->getRequestedTimeouts());
+        self::assertSame([600, 60], $this->client->requestedTimeouts());
     }
 
     public function testRunWhenDatabaseNameCarriesABacktickThenItIsEscapedInTheSetup(): void
@@ -1068,7 +1093,7 @@ final class MySQLDockerContainerTest extends TestCase
         self::assertSame(
             'docker exec quoted-db env MYSQL_PWD=root mysql -uroot -e '
             . 'CREATE DATABASE IF NOT EXISTS `my-data``base`; FLUSH PRIVILEGES;',
-            array_last($this->client->getExecutedCommandLines())
+            array_last($this->client->executedCommandLines())
         );
     }
 
@@ -1100,13 +1125,13 @@ final class MySQLDockerContainerTest extends TestCase
         /** @Then the custom environment variable should be accessible */
         self::assertSame(
             'custom_value',
-            $started->getEnvironmentVariables()->getValueBy(
+            $started->environmentVariables()->valueBy(
                 key: 'CUSTOM_KEY'
             )
         );
 
         /** @And the docker run command should include the custom environment variable */
-        $runCommand = $this->client->getExecutedCommandLines()[0];
+        $runCommand = $this->client->executedCommandLines()[0];
 
         self::assertStringContainsString('CUSTOM_KEY=custom_value', $runCommand);
     }
@@ -1127,7 +1152,7 @@ final class MySQLDockerContainerTest extends TestCase
         $execution = $started->executeAfterStarted(commands: ['mysql', '-e', 'SHOW DATABASES;']);
 
         /** @Then the command output should be returned */
-        self::assertSame('shared_adm', $execution->getOutput());
+        self::assertSame('shared_adm', $execution->output());
     }
 
     public function testInspectionWhenMySQLContainerIsSharedThenItFollowsTheContainer(): void
@@ -1148,7 +1173,7 @@ final class MySQLDockerContainerTest extends TestCase
         $state = [
             $started->isHealthy(),
             $started->isRunning(),
-            $started->getMappedPorts()->hostPortOf(portOnContainer: 3306)
+            $started->mappedPorts()->hostPortOf(portOnContainer: 3306)
         ];
 
         /** @Then the answers should be those of the container */
@@ -1181,7 +1206,7 @@ final class MySQLDockerContainerTest extends TestCase
             2,
             count(
                 array_filter(
-                    $this->client->getExecutedCommandLines(),
+                    $this->client->executedCommandLines(),
                     static fn(string $commandLine): bool => str_contains($commandLine, 'mysqladmin ping')
                 )
             )
@@ -1217,7 +1242,7 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->runIfNotExists();
 
         /** @Then a new container should be created */
-        self::assertSame('new-db', $started->getName());
+        self::assertSame('new-db', $started->name());
     }
 
     public function testRunWhenASingleGrantedHostIsConfiguredThenMySQLContainerStarts(): void
@@ -1250,7 +1275,7 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->run();
 
         /** @Then the container should start successfully */
-        self::assertSame('single-grant', $started->getName());
+        self::assertSame('single-grant', $started->name());
     }
 
     public function testRunWhenDatabaseSetupAndCleanUpFailThenTheSetupFailureIsRaised(): void
@@ -1299,33 +1324,8 @@ final class MySQLDockerContainerTest extends TestCase
         /** @Then a docker stop command should target the existing container */
         self::assertContains(
             sprintf('docker stop -t 5 %s', InspectResponseFixture::shortContainerId()),
-            $this->client->getExecutedCommandLines()
+            $this->client->executedCommandLines()
         );
-    }
-
-    public function testGetJdbcUrlWhenOptionsAreOmittedThenUrlCarriesTheDefaultOptions(): void
-    {
-        /** @Given a running MySQL container */
-        $started = RunningMySQLContainer::startWith(
-            client: $this->client,
-            database: 'test_adm',
-            hostname: 'test-db',
-            port: 3306
-        );
-
-        /** @When getting the JDBC URL with default options */
-        $jdbcUrl = $started->getJdbcUrl();
-
-        /** @Then the URL should include default JDBC options */
-        $options = implode('&', [
-            'useSSL=false',
-            'useUnicode=yes',
-            'characterEncoding=UTF-8',
-            'allowPublicKeyRetrieval=true'
-        ]);
-        $template = 'jdbc:mysql://test-db:3306/test_adm?%s';
-
-        self::assertSame(sprintf($template, $options), $jdbcUrl);
     }
 
     public function testRunWhenGrantedHostsAndEphemeralStorageThenGrantsAreStillApplied(): void
@@ -1357,7 +1357,7 @@ final class MySQLDockerContainerTest extends TestCase
         /** @Then the granted host should still be created */
         self::assertStringContainsString(
             "CREATE USER IF NOT EXISTS 'root'@'10.%'",
-            array_last($this->client->getExecutedCommandLines())
+            array_last($this->client->executedCommandLines())
         );
     }
 
@@ -1379,7 +1379,7 @@ final class MySQLDockerContainerTest extends TestCase
 
         /** @Then the execution should return the output */
         self::assertTrue($execution->isSuccessful());
-        self::assertSame('SHOW DATABASES output', $execution->getOutput());
+        self::assertSame('SHOW DATABASES output', $execution->output());
     }
 
     public function testRunIfNotExistsWhenMySQLNeverBecomesReadyThenContainerWaitTimeout(): void
@@ -1472,7 +1472,7 @@ final class MySQLDockerContainerTest extends TestCase
         /** @Then no user should be created */
         self::assertSame(
             'CREATE DATABASE IF NOT EXISTS `billing`; FLUSH PRIVILEGES;',
-            array_last((array)array_last($this->client->getExecutedArguments()))
+            array_last((array)array_last($this->client->executedArguments()))
         );
     }
 
@@ -1512,7 +1512,7 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->run();
 
         /** @Then the container should start after retries */
-        self::assertSame('retry-db', $started->getName());
+        self::assertSame('retry-db', $started->name());
     }
 
     public function testRunIfNotExistsWhenContainerIsReusedThenOneCommandCompletesTheSetup(): void
@@ -1544,7 +1544,7 @@ final class MySQLDockerContainerTest extends TestCase
                     'CREATE DATABASE IF NOT EXISTS `orders`; FLUSH PRIVILEGES;'
                 ])
             ],
-            array_slice($this->client->getExecutedCommandLines(), 1)
+            array_slice($this->client->executedCommandLines(), 1)
         );
     }
 
@@ -1576,7 +1576,7 @@ final class MySQLDockerContainerTest extends TestCase
         /** @Then the MySQL server should start without the binary log */
         self::assertSame(
             ['mysql:8.4', '--skip-log-bin'],
-            array_slice($this->client->getExecutedArguments()[1], -2)
+            array_slice($this->client->executedArguments()[1], -2)
         );
     }
 
@@ -1615,7 +1615,7 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->run();
 
         /** @Then the container should start after the exception was caught and retried */
-        self::assertSame('exception-db', $started->getName());
+        self::assertSame('exception-db', $started->name());
     }
 
     public function testRunWhenWaitBeforeRunIsRegisteredThenItIsEvaluatedBeforeMySQLStarts(): void
@@ -1652,7 +1652,7 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->run();
 
         /** @Then the wait-before-run condition should have been evaluated */
-        self::assertSame('wait-db', $started->getName());
+        self::assertSame('wait-db', $started->name());
     }
 
     public function testRunWhenEphemeralStorageAndGrantedHostsThenServerStillSkipsBinaryLog(): void
@@ -1688,7 +1688,7 @@ final class MySQLDockerContainerTest extends TestCase
         /** @Then the MySQL server should still start without the binary log */
         self::assertSame(
             ['mysql:8.4', '--skip-log-bin'],
-            array_slice($this->client->getExecutedArguments()[0], -2)
+            array_slice($this->client->executedArguments()[0], -2)
         );
     }
 
@@ -1755,7 +1755,7 @@ final class MySQLDockerContainerTest extends TestCase
             /** @Then the shared container should not be removed */
             self::assertNotContains(
                 sprintf('docker rm --force --volumes %s', InspectResponseFixture::shortContainerId()),
-                $this->client->getExecutedCommandLines()
+                $this->client->executedCommandLines()
             );
         }
     }
@@ -1804,7 +1804,7 @@ final class MySQLDockerContainerTest extends TestCase
                     'FLUSH PRIVILEGES;'
                 ])
             ],
-            array_last($this->client->getExecutedArguments())
+            array_last($this->client->executedArguments())
         );
     }
 
@@ -1836,7 +1836,7 @@ final class MySQLDockerContainerTest extends TestCase
                 "GRANT ALL ON `a\%b\_c`.* TO 'app'@'%';",
                 'FLUSH PRIVILEGES;'
             ]),
-            array_last((array)array_last($this->client->getExecutedArguments()))
+            array_last((array)array_last($this->client->executedArguments()))
         );
     }
 
@@ -1871,7 +1871,7 @@ final class MySQLDockerContainerTest extends TestCase
                     'CREATE DATABASE IF NOT EXISTS `orders`; FLUSH PRIVILEGES;'
                 ])
             ],
-            array_slice($this->client->getExecutedCommandLines(), 2)
+            array_slice($this->client->executedCommandLines(), 2)
         );
     }
 
@@ -1903,8 +1903,26 @@ final class MySQLDockerContainerTest extends TestCase
         /** @Then the explicit command should come first and the ephemeral server arguments after it */
         self::assertSame(
             ['mysql:8.4', 'mysqld', '--character-set-server=utf8mb4', '--skip-log-bin'],
-            array_slice($this->client->getExecutedArguments()[0], -4)
+            array_slice($this->client->executedArguments()[0], -4)
         );
+    }
+
+    public function testAddressWhenMySQLContainerIsSharedThenIsTheAddressOfTheExistingContainer(): void
+    {
+        /** @Given a MySQL container reused from another process */
+        $started = SharedMySQLContainer::reusedWith(
+            client: $this->client,
+            database: 'shared_adm',
+            hostname: 'shared-db'
+        );
+
+        /** @When reading its address */
+        $address = $started->address();
+
+        /** @Then the address, the ID and the environment should be those of the existing container */
+        self::assertSame('shared-db', $address->hostname());
+        self::assertSame(InspectResponseFixture::shortContainerId(), $started->id());
+        self::assertSame('shared_adm', $started->environmentVariables()->valueBy(key: 'MYSQL_DATABASE'));
     }
 
     public function testRunIfNotExistsWhenTheSetupOverTheNetworkIsInterruptedThenMySQLIsAwaited(): void
@@ -1932,8 +1950,8 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->runIfNotExists();
 
         /** @Then the container should be handed over after the ping and the setup */
-        self::assertSame('shared-db', $started->getName());
-        self::assertCount(4, $this->client->getExecutedCommandLines());
+        self::assertSame('shared-db', $started->name());
+        self::assertCount(4, $this->client->executedCommandLines());
     }
 
     public function testRunWhenGrantedHostsAreConfiguredWithoutDatabaseThenMySQLContainerStarts(): void
@@ -1965,33 +1983,15 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->run();
 
         /** @Then the container should start successfully */
-        self::assertSame('grants-only', $started->getName());
+        self::assertSame('grants-only', $started->name());
 
         /** @And the setup should include GRANT and FLUSH but no CREATE DATABASE */
-        $commandLines = $this->client->getExecutedCommandLines();
+        $commandLines = $this->client->executedCommandLines();
         $setupCommand = $commandLines[4];
 
         self::assertStringNotContainsString('CREATE DATABASE', $setupCommand);
         self::assertStringContainsString('GRANT ALL PRIVILEGES', $setupCommand);
         self::assertStringContainsString('FLUSH PRIVILEGES', $setupCommand);
-    }
-
-    public function testGetAddressWhenMySQLContainerIsSharedThenIsTheAddressOfTheExistingContainer(): void
-    {
-        /** @Given a MySQL container reused from another process */
-        $started = SharedMySQLContainer::reusedWith(
-            client: $this->client,
-            database: 'shared_adm',
-            hostname: 'shared-db'
-        );
-
-        /** @When reading its address */
-        $address = $started->getAddress();
-
-        /** @Then the address, the ID and the environment should be those of the existing container */
-        self::assertSame('shared-db', $address->getHostname());
-        self::assertSame(InspectResponseFixture::shortContainerId(), $started->getId());
-        self::assertSame('shared_adm', $started->getEnvironmentVariables()->getValueBy(key: 'MYSQL_DATABASE'));
     }
 
     public function testRunIfNotExistsWhenMySQLContainerExistsThenReturnsItAsMySQLContainerStarted(): void
@@ -2014,7 +2014,7 @@ final class MySQLDockerContainerTest extends TestCase
         $started = $container->runIfNotExists();
 
         /** @Then it should return a MySQLContainerStarted wrapping the existing container */
-        self::assertSame('existing-db', $started->getName());
+        self::assertSame('existing-db', $started->name());
     }
 
     public function testRunWhenNeitherDatabaseNorGrantedHostsAreConfiguredThenNoSetupCommandIsIssued(): void
@@ -2045,7 +2045,7 @@ final class MySQLDockerContainerTest extends TestCase
         self::assertCount(
             1,
             array_filter(
-                $this->client->getExecutedCommandLines(),
+                $this->client->executedCommandLines(),
                 static fn(string $commandLine): bool => str_starts_with($commandLine, 'docker exec')
             )
         );

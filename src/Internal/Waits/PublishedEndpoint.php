@@ -18,13 +18,13 @@ final readonly class PublishedEndpoint
 
     public static function of(InspectableContainer $container, int $portOnContainer): PublishedEndpoint
     {
-        $port = $container->getMappedPorts()->connectionPortOf(portOnContainer: $portOnContainer);
+        $port = $container->mappedPorts()->connectionPortOf(portOnContainer: $portOnContainer);
 
         if (is_null($port)) {
-            throw new PortNotMapped(name: $container->getName(), portOnContainer: $portOnContainer);
+            throw new PortNotMapped(name: $container->name(), portOnContainer: $portOnContainer);
         }
 
-        return new PublishedEndpoint(host: $container->getAddress()->getHostForConnection(), port: $port);
+        return new PublishedEndpoint(host: $container->address()->hostForConnection(), port: $port);
     }
 
     public function connect(): EndpointConnection

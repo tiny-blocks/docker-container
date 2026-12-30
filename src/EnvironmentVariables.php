@@ -15,5 +15,5 @@ interface EnvironmentVariables
      * @param string $key The name of the environment variable.
      * @return string The value of the environment variable, or an empty string if not found.
      */
-    public function getValueBy(string $key): string;
+    public function valueBy(string $key): string;
 }

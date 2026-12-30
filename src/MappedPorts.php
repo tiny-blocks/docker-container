@@ -20,7 +20,7 @@ interface MappedPorts
     /**
      * Returns the port to connect to in order to reach a port of the container.
      *
-     * <p>It goes together with {@see Address::getHostForConnection()}. Inside Docker it is the port of the container
+     * <p>It goes together with {@see Address::hostForConnection()}. Inside Docker it is the port of the container
      * itself, and on the host it is the port on the host it is mapped to.</p>
      *
      * @param int $portOnContainer The port inside the container.

@@ -15,20 +15,20 @@ final readonly class MySQLRepository
 
     public static function connectFrom(ContainerStarted $container): MySQLRepository
     {
-        $address = $container->getAddress();
-        $environmentVariables = $container->getEnvironmentVariables();
+        $address = $container->address();
+        $environmentVariables = $container->environmentVariables();
 
         $dsn = sprintf(
             'mysql:host=%s;port=%d;dbname=%s',
-            $address->getHostname(),
-            $address->getPorts()->firstExposedPort(),
-            $environmentVariables->getValueBy(key: 'MYSQL_DATABASE')
+            $address->hostname(),
+            $address->ports()->firstExposedPort(),
+            $environmentVariables->valueBy(key: 'MYSQL_DATABASE')
         );
 
         $connection = new PDO(
             $dsn,
-            $environmentVariables->getValueBy(key: 'MYSQL_USER'),
-            $environmentVariables->getValueBy(key: 'MYSQL_PASSWORD')
+            $environmentVariables->valueBy(key: 'MYSQL_USER'),
+            $environmentVariables->valueBy(key: 'MYSQL_PASSWORD')
         );
 
         return new MySQLRepository(connection: $connection);

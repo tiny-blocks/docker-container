@@ -46,14 +46,28 @@ final readonly class Started implements DisposableContainer, InspectableContaine
         );
     }
 
+    public function id(): string
+    {
+        return $this->id->value;
+    }
+
+    public function logs(): string
+    {
+        $execution = $this->client->readLogs(id: $this->id);
+
+        return CommandExecution::from(command: DockerLogs::from(id: $this->id), execution: $execution)
+            ->successful()
+            ->output();
+    }
+
+    public function name(): string
+    {
+        return $this->name->value;
+    }
+
     public function stop(Duration $gracePeriod): ExecutionCompleted
     {
         return $this->client->executeWithTimeout(command: DockerStop::from(id: $this->id, gracePeriod: $gracePeriod));
-    }
-
-    public function getId(): string
-    {
-        return $this->id->value;
     }
 
     public function watch(): ContainerWatch
@@ -67,18 +81,9 @@ final readonly class Started implements DisposableContainer, InspectableContaine
         $this->client->execute(command: new DockerNetworkPrune());
     }
 
-    public function getLogs(): string
+    public function address(): Address
     {
-        $execution = $this->client->readLogs(id: $this->id);
-
-        return CommandExecution::from(command: DockerLogs::from(id: $this->id), execution: $execution)
-            ->successful()
-            ->getOutput();
-    }
-
-    public function getName(): string
-    {
-        return $this->name->value;
+        return $this->address;
     }
 
     public function isHealthy(): bool
@@ -91,14 +96,9 @@ final readonly class Started implements DisposableContainer, InspectableContaine
         return new ContainerInspector(client: $this->client)->find(id: $this->id)?->status()->isRunning() === true;
     }
 
-    public function getAddress(): Address
+    public function mappedPorts(): MappedPorts
     {
-        return $this->address;
-    }
-
-    public function getMappedPorts(): MappedPorts
-    {
-        return $this->address->getPorts();
+        return $this->address->ports();
     }
 
     public function stopOnShutdown(): void
@@ -111,7 +111,7 @@ final readonly class Started implements DisposableContainer, InspectableContaine
         return $this->client->execute(command: DockerExecute::from(name: $this->name, commands: $commands));
     }
 
-    public function getEnvironmentVariables(): EnvironmentVariables
+    public function environmentVariables(): EnvironmentVariables
     {
         return $this->environmentVariables;
     }

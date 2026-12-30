@@ -22,13 +22,13 @@ final readonly class ContainerLookup
     {
         $command = DockerInspect::from(id: $id);
         $execution = $this->client->execute(command: $command);
-        $inspection = ContainerInspection::tryFrom(output: $execution->getOutput());
+        $inspection = ContainerInspection::tryFrom(output: $execution->output());
 
         if (!is_null($inspection)) {
             return Started::from(id: $id, name: $name, client: $this->client, inspection: $inspection);
         }
 
-        throw ContainerStatus::fromFailure(output: $execution->getOutput())->hasStopped()
+        throw ContainerStatus::fromFailure(output: $execution->output())->hasStopped()
             ? ContainerStoppedUnexpectedly::withoutLogs(name: $name->value)
             : DockerCommandExecutionFailed::fromCommand(command: $command, execution: $execution);
     }

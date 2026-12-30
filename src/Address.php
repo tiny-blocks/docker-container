@@ -14,21 +14,21 @@ interface Address
      *
      * @return string The container's IP address.
      */
-    public function getIp(): string;
+    public function ip(): string;
 
     /**
      * Returns the port mappings exposed by the container.
      *
      * @return Ports The container's exposed ports.
      */
-    public function getPorts(): Ports;
+    public function ports(): Ports;
 
     /**
      * Returns the hostname of the container.
      *
      * @return string The container's hostname.
      */
-    public function getHostname(): string;
+    public function hostname(): string;
 
     /**
      * Returns the appropriate host address for connecting to the container.
@@ -39,5 +39,5 @@ interface Address
      *
      * @return string The host address to use for connection.
      */
-    public function getHostForConnection(): string;
+    public function hostForConnection(): string;
 }

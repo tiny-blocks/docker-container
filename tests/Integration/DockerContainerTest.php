@@ -55,17 +55,43 @@ final class DockerContainerTest extends TestCase
         new Process(command: ['docker', 'network', 'rm', sprintf(self::FOREIGN_NETWORK, gethostname())])->run();
     }
 
+    public function testWaitWhenACommandHangsThenItIsGivenUpAtTheTimeout(): void
+    {
+        /** @Given a wait of two seconds for a command that hangs */
+        $wait = ContainerWaitForCondition::untilSatisfied(
+            condition: CommandSuccessful::running(commands: ['sleep', '50'])
+        )->withTimeout(timeout: Duration::fromSeconds(seconds: 2));
+
+        /** @And a container that is already running */
+        $started = GenericDockerContainer::from(image: 'alpine:3.22')->run(commands: ['sleep', '60']);
+
+        /** @And the moment the wait begins */
+        $begin = hrtime(true);
+
+        try {
+            /** @When the container is awaited */
+            $wait->waitAfter(containerStarted: $started);
+
+            self::fail('ContainerWaitTimeout was expected.');
+        } catch (ContainerWaitTimeout) {
+            /** @Then the wait should end long before the command does */
+            self::assertLessThan(30_000_000_000, (hrtime(true) - $begin));
+        } finally {
+            $started->remove();
+        }
+    }
+
     public function testMySQLWhenStartedThenAcceptsConnectionsToItsDatabase(): void
     {
         /** @Given the MySQL container shared by this test run */
-        $environmentVariables = self::$mySQLStarted->getEnvironmentVariables();
+        $environmentVariables = self::$mySQLStarted->environmentVariables();
 
         /** @When the address of the container is read */
-        $address = self::$mySQLStarted->getAddress();
+        $address = self::$mySQLStarted->address();
 
         /** @Then the container should expose MySQL and carry the configured database */
-        self::assertSame(3306, $address->getPorts()->firstExposedPort());
-        self::assertSame(self::DATABASE, $environmentVariables->getValueBy(key: 'MYSQL_DATABASE'));
+        self::assertSame(3306, $address->ports()->firstExposedPort());
+        self::assertSame(self::DATABASE, $environmentVariables->valueBy(key: 'MYSQL_DATABASE'));
     }
 
     public function testRunWhenContainerStopsAtOnceThenTheWaitForItToRunFails(): void
@@ -94,7 +120,7 @@ final class DockerContainerTest extends TestCase
         );
 
         /** @Then the outcome should carry what the container wrote */
-        self::assertSame('completed', trim($execution->getOutput()));
+        self::assertSame('completed', trim($execution->output()));
     }
 
     public function testRemoveWhenAnUnusedNetworkBelongsToAnotherRunThenItIsKept(): void
@@ -126,32 +152,6 @@ final class DockerContainerTest extends TestCase
         );
     }
 
-    public function testWaitWhenACommandHangsThenItIsGivenUpAtTheTimeout(): void
-    {
-        /** @Given a wait of two seconds for a command that hangs */
-        $wait = ContainerWaitForCondition::untilSatisfied(
-            condition: CommandSuccessful::running(commands: ['sleep', '50'])
-        )->withTimeout(timeout: Duration::fromSeconds(seconds: 2));
-
-        /** @And a container that is already running */
-        $started = GenericDockerContainer::from(image: 'alpine:3.22')->run(commands: ['sleep', '60']);
-
-        /** @And the moment the wait begins */
-        $begin = hrtime(true);
-
-        try {
-            /** @When the container is awaited */
-            $wait->waitAfter(containerStarted: $started);
-
-            self::fail('ContainerWaitTimeout was expected.');
-        } catch (ContainerWaitTimeout) {
-            /** @Then the wait should end long before the command does */
-            self::assertLessThan(30_000_000_000, (hrtime(true) - $begin));
-        } finally {
-            $started->remove();
-        }
-    }
-
     public function testRunIfNotExistsWhenCalledTwiceThenTheSameContainerIsReused(): void
     {
         /** @Given a container name unique to this test run */
@@ -174,8 +174,8 @@ final class DockerContainerTest extends TestCase
 
         /** @Then the first run should be reused rather than restarted */
         self::assertTrue($secondRun->wasReused());
-        self::assertSame($firstRun->getId(), $secondRun->getId());
-        self::assertSame('123', $secondRun->getEnvironmentVariables()->getValueBy(key: 'TEST'));
+        self::assertSame($firstRun->id(), $secondRun->id());
+        self::assertSame('123', $secondRun->environmentVariables()->valueBy(key: 'TEST'));
     }
 
     public function testRunWhenFilesAreCopiedThenTheyExistBeforeTheContainerStarts(): void
@@ -267,7 +267,7 @@ final class DockerContainerTest extends TestCase
         /** @Then it should be running, and its logs should carry the message */
         $started->stopOnShutdown();
         self::assertTrue($started->isRunning());
-        self::assertSame("listening\n", $started->getLogs());
+        self::assertSame("listening\n", $started->logs());
     }
 
     public function testRunWhenContainerStopsAtStartupThenTheFailureCarriesItsLogsAtOnce(): void
@@ -361,7 +361,7 @@ final class DockerContainerTest extends TestCase
                 '-h127.0.0.1',
                 '-e',
                 sprintf($template, $schema)
-            ])->getOutput(),
+            ])->output(),
             ['reference_schema', 'first_schema', 'second_schema']
         );
         self::assertStringContainsString("0001\tInsert xpto table\tSQL", $contents[0]);

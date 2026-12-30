@@ -39,7 +39,7 @@ final class FlywayContainerGatedTest extends TestCase
         $execution = $flyway->migrate();
 
         /** @Then nothing should have run, and no Docker command should have been issued */
-        self::assertSame([null, []], [$execution, $this->client->getExecutedArguments()]);
+        self::assertSame([null, []], [$execution, $this->client->executedArguments()]);
     }
 
     public function testRepairWhenVariableIsDisabledThenNothingRuns(): void
@@ -55,7 +55,7 @@ final class FlywayContainerGatedTest extends TestCase
         $execution = $flyway->repair();
 
         /** @Then nothing should have run, and no Docker command should have been issued */
-        self::assertSame([null, []], [$execution, $this->client->getExecutedArguments()]);
+        self::assertSame([null, []], [$execution, $this->client->executedArguments()]);
     }
 
     public function testValidateWhenVariableIsDisabledThenNothingRuns(): void
@@ -71,7 +71,7 @@ final class FlywayContainerGatedTest extends TestCase
         $execution = $flyway->validate();
 
         /** @Then nothing should have run, and no Docker command should have been issued */
-        self::assertSame([null, []], [$execution, $this->client->getExecutedArguments()]);
+        self::assertSame([null, []], [$execution, $this->client->executedArguments()]);
     }
 
     public function testRepairWhenVariableIsEnabledThenRunsFlywayRepair(): void
@@ -93,8 +93,8 @@ final class FlywayContainerGatedTest extends TestCase
         $execution = $flyway->repair();
 
         /** @Then Flyway should have run the repair command and returned its output */
-        self::assertStringEndsWith('flyway/flyway:12-alpine repair', $this->client->getExecutedCommandLines()[0]);
-        self::assertSame('Successfully repaired schema history table', $execution?->getOutput());
+        self::assertStringEndsWith('flyway/flyway:12-alpine repair', $this->client->executedCommandLines()[0]);
+        self::assertSame('Successfully repaired schema history table', $execution?->output());
     }
 
     public function testMigrateWhenVariableIsEnabledThenRunsFlywayMigrate(): void
@@ -116,8 +116,8 @@ final class FlywayContainerGatedTest extends TestCase
         $execution = $flyway->migrate();
 
         /** @Then Flyway should have run the migrate command and returned its output */
-        self::assertStringEndsWith('flyway/flyway:12-alpine migrate', $this->client->getExecutedCommandLines()[0]);
-        self::assertSame('Successfully applied 2 migrations', $execution?->getOutput());
+        self::assertStringEndsWith('flyway/flyway:12-alpine migrate', $this->client->executedCommandLines()[0]);
+        self::assertSame('Successfully applied 2 migrations', $execution?->output());
     }
 
     public function testValidateWhenVariableIsEnabledThenRunsFlywayValidate(): void
@@ -139,8 +139,8 @@ final class FlywayContainerGatedTest extends TestCase
         $execution = $flyway->validate();
 
         /** @Then Flyway should have run the validate command and returned its output */
-        self::assertStringEndsWith('flyway/flyway:12-alpine validate', $this->client->getExecutedCommandLines()[0]);
-        self::assertSame('Successfully validated 2 migrations', $execution?->getOutput());
+        self::assertStringEndsWith('flyway/flyway:12-alpine validate', $this->client->executedCommandLines()[0]);
+        self::assertSame('Successfully validated 2 migrations', $execution?->output());
     }
 
     public function testMigrateWhenVariableIsOneWithLeadingZeroThenNothingRuns(): void
@@ -156,7 +156,7 @@ final class FlywayContainerGatedTest extends TestCase
         $execution = $flyway->migrate();
 
         /** @Then nothing should have run, and no Docker command should have been issued */
-        self::assertSame([null, []], [$execution, $this->client->getExecutedArguments()]);
+        self::assertSame([null, []], [$execution, $this->client->executedArguments()]);
     }
 
     public function testCleanAndMigrateSchemasWhenVariableIsNotSetThenNothingRuns(): void
@@ -172,7 +172,7 @@ final class FlywayContainerGatedTest extends TestCase
         $execution = $flyway->cleanAndMigrateSchemas(schemas: ['app_0', 'app_1']);
 
         /** @Then nothing should have run, and no Docker command should have been issued */
-        self::assertSame([null, []], [$execution, $this->client->getExecutedArguments()]);
+        self::assertSame([null, []], [$execution, $this->client->executedArguments()]);
     }
 
     public function testCleanAndMigrateWhenVariableIsDisabledThenNeitherMySQLNorFlywayRuns(): void
@@ -192,7 +192,7 @@ final class FlywayContainerGatedTest extends TestCase
         $execution = $flyway->cleanAndMigrate();
 
         /** @Then nothing should have run, and no Docker command should have been issued for MySQL or Flyway */
-        self::assertSame([null, []], [$execution, $this->client->getExecutedArguments()]);
+        self::assertSame([null, []], [$execution, $this->client->executedArguments()]);
     }
 
     public function testCleanAndMigrateWhenVariableIsEnabledThenRunsCleanFollowedByMigrate(): void
@@ -216,9 +216,9 @@ final class FlywayContainerGatedTest extends TestCase
         /** @Then Flyway should have run the clean and migrate commands and returned its output */
         self::assertStringEndsWith(
             'flyway/flyway:12-alpine clean migrate',
-            $this->client->getExecutedCommandLines()[0]
+            $this->client->executedCommandLines()[0]
         );
-        self::assertSame('Successfully applied 2 migrations', $execution?->getOutput());
+        self::assertSame('Successfully applied 2 migrations', $execution?->output());
     }
 
     public function testMigrateWhenVariableIsEnabledAfterTheDefinitionThenRunsFlywayMigrate(): void
@@ -237,7 +237,7 @@ final class FlywayContainerGatedTest extends TestCase
         $flyway->migrate();
 
         /** @Then the variable should be read when the command is called, so Flyway should have run */
-        self::assertStringEndsWith('flyway/flyway:12-alpine migrate', $this->client->getExecutedCommandLines()[0]);
+        self::assertStringEndsWith('flyway/flyway:12-alpine migrate', $this->client->executedCommandLines()[0]);
     }
 
     public function testCleanAndMigrateSchemasWhenVariableIsEnabledThenRunsEverySchemaInOneFlywayContainer(): void
@@ -258,7 +258,7 @@ final class FlywayContainerGatedTest extends TestCase
         /** @Then one Flyway container should run clean and migrate for both schemas */
         self::assertStringEndsWith(
             'flyway clean migrate; done sh app_0 app_1',
-            $this->client->getExecutedCommandLines()[0]
+            $this->client->executedCommandLines()[0]
         );
     }
 }

@@ -32,8 +32,8 @@ final readonly class MySQLReady implements ContainerReady
     {
         try {
             $rootPassword = $this->container
-                ->getEnvironmentVariables()
-                ->getValueBy(key: 'MYSQL_ROOT_PASSWORD');
+                ->environmentVariables()
+                ->valueBy(key: 'MYSQL_ROOT_PASSWORD');
 
             $template = 'MYSQL_PWD=%s';
 

@@ -49,6 +49,6 @@ final readonly class LogMessageWritten implements ContainerCondition
             throw new LogPatternInvalid(pattern: $this->pattern);
         }
 
-        return preg_match($this->pattern, $container->getLogs()) === 1;
+        return preg_match($this->pattern, $container->logs()) === 1;
     }
 }

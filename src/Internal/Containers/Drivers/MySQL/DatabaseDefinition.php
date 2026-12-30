@@ -25,24 +25,24 @@ final readonly class DatabaseDefinition
 
     public function nameOn(ContainerStarted $containerStarted): string
     {
-        $name = $this->variables->getValueBy(key: self::DATABASE);
+        $name = $this->variables->valueBy(key: self::DATABASE);
 
-        return $name === '' ? $containerStarted->getEnvironmentVariables()->getValueBy(key: self::DATABASE) : $name;
+        return $name === '' ? $containerStarted->environmentVariables()->valueBy(key: self::DATABASE) : $name;
     }
 
     public function setupOn(ContainerStarted $containerStarted): DatabaseSetup
     {
-        $user = $this->variables->getValueBy(key: self::USER);
-        $password = $this->variables->getValueBy(key: self::PASSWORD);
+        $user = $this->variables->valueBy(key: self::USER);
+        $password = $this->variables->valueBy(key: self::PASSWORD);
         $database = $this->nameOn(containerStarted: $containerStarted);
-        $running = $containerStarted->getEnvironmentVariables();
-        $setup = DatabaseSetup::asRoot(password: $running->getValueBy(key: self::ROOT_PASSWORD));
+        $running = $containerStarted->environmentVariables();
+        $setup = DatabaseSetup::asRoot(password: $running->valueBy(key: self::ROOT_PASSWORD));
 
         if ($database !== '') {
             $setup = $setup->withDatabase(name: $database);
         }
 
-        if ($user !== '' && $password !== '' && $database !== $running->getValueBy(key: self::DATABASE)) {
+        if ($user !== '' && $password !== '' && $database !== $running->valueBy(key: self::DATABASE)) {
             $setup = $setup->withUser(user: $user, database: $database, password: $password);
         }
 

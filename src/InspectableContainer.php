@@ -24,7 +24,7 @@ interface InspectableContainer extends ContainerStarted
      * @return string The logs.
      * @throws DockerCommandExecutionFailed If the logs cannot be read, as when the container no longer exists.
      */
-    public function getLogs(): string;
+    public function logs(): string;
 
     /**
      * Tells whether the health check of the container passes at this moment.
@@ -49,5 +49,5 @@ interface InspectableContainer extends ContainerStarted
      *
      * @return MappedPorts The mapped ports.
      */
-    public function getMappedPorts(): MappedPorts;
+    public function mappedPorts(): MappedPorts;
 }

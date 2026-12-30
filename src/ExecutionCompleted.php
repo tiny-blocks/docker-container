@@ -15,7 +15,7 @@ interface ExecutionCompleted
      * @return string The standard output on success, or the error output on failure. A failed command that wrote
      *                nothing to its error output yields its standard output.
      */
-    public function getOutput(): string;
+    public function output(): string;
 
     /**
      * Tells whether the command execution was successful.

@@ -46,5 +46,5 @@ interface Ports
      *
      * @return int|null The port to use for connection, or null if unavailable.
      */
-    public function getPortForConnection(): ?int;
+    public function portForConnection(): ?int;
 }
