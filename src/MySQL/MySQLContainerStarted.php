@@ -29,5 +29,5 @@ interface MySQLContainerStarted extends ContainerStarted
      * @param array<string, string> $options JDBC connection options appended as query parameters.
      * @return string The fully constructed JDBC URL.
      */
-    public function getJdbcUrl(array $options = self::DEFAULT_JDBC_OPTIONS): string;
+    public function jdbcUrl(array $options = self::DEFAULT_JDBC_OPTIONS): string;
 }

@@ -33,14 +33,14 @@ final readonly class FlywaySource
         }
 
         $sourceStarted = $this->container->runIfNotExists();
-        $database = array_last(explode('/', $sourceStarted->getJdbcUrl(options: []), self::JDBC_URL_SEGMENTS));
+        $database = array_last(explode('/', $sourceStarted->jdbcUrl(options: []), self::JDBC_URL_SEGMENTS));
 
         return [
-            'FLYWAY_URL'      => $sourceStarted->getJdbcUrl(),
+            'FLYWAY_URL'      => $sourceStarted->jdbcUrl(),
             'FLYWAY_USER'     => self::ROOT_USERNAME,
             'FLYWAY_TABLE'    => self::HISTORY_TABLE,
             'FLYWAY_SCHEMAS'  => $database,
-            'FLYWAY_PASSWORD' => $sourceStarted->getEnvironmentVariables()->getValueBy(key: 'MYSQL_ROOT_PASSWORD')
+            'FLYWAY_PASSWORD' => $sourceStarted->environmentVariables()->valueBy(key: 'MYSQL_ROOT_PASSWORD')
         ];
     }
 }

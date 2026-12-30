@@ -57,8 +57,8 @@ final readonly class StartupWatch implements ContainerWatch
         $logs = $this->stream->complete();
 
         throw $logs->isSuccessful()
-            ? ContainerStoppedUnexpectedly::withLogs(logs: $logs->getOutput(), name: $this->container->getName())
-            : ContainerStoppedUnexpectedly::withoutLogs(name: $this->container->getName());
+            ? ContainerStoppedUnexpectedly::withLogs(logs: $logs->output(), name: $this->container->name())
+            : ContainerStoppedUnexpectedly::withoutLogs(name: $this->container->name());
     }
 
     public function timeoutAfter(Duration $timeout): ContainerWaitTimeout
@@ -70,8 +70,8 @@ final readonly class StartupWatch implements ContainerWatch
             )->successful();
 
             return ContainerWaitTimeout::forContainer(
-                logs: $logs->getOutput(),
-                name: $this->container->getName(),
+                logs: $logs->output(),
+                name: $this->container->name(),
                 timeout: $timeout
             );
         } catch (DockerCommandExecutionFailed) {

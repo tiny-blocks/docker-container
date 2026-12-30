@@ -15,7 +15,7 @@ interface DockerCommand
     /**
      * Returns the DockerCommand as an ordered argument list.
      *
-     * <p>The first element is the executable and the remaining elements are its arguments. No shell interpretation
+     * <p>The first element is the executable, and the remaining elements are its arguments. No shell interpretation
      * happens between elements, so values are passed through verbatim.</p>
      *
      * @return array<int, string> The ordered argument list.

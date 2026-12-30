@@ -48,7 +48,7 @@ final class DockerCommandExecutionFailed extends RuntimeException
         ExecutionCompleted $execution
     ): DockerCommandExecutionFailed {
         return new DockerCommandExecutionFailed(
-            reason: $execution->getOutput(),
+            reason: $execution->output(),
             command: CommandText::from(arguments: $command->toArguments())->toString()
         );
     }

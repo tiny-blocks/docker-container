@@ -36,7 +36,7 @@ final readonly class OneShotAttempt
                 return null;
             }
 
-            throw new ContainerExitUnsuccessful(name: $this->name->value, output: $execution->getOutput());
+            throw new ContainerExitUnsuccessful(name: $this->name->value, output: $execution->output());
         } catch (DockerCommandExecutionFailed $failure) {
             throw ContainerWaitTimeout::forExit(name: $this->name->value, timeout: $this->timeout)
                 ->causedBy(cause: $failure);

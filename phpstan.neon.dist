@@ -1,5 +1,7 @@
 parameters:
     level: max
+    # A container changes between two calls of the same method, so a returned value is not remembered.
+    rememberPossiblyImpureFunctionValues: false
     paths:
         - src
         - tests

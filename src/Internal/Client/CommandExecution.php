@@ -31,7 +31,7 @@ final readonly class CommandExecution
 
     public function successfulOrGone(): ExecutionCompleted
     {
-        return ContainerStatus::fromFailure(output: $this->execution->getOutput())->hasStopped()
+        return ContainerStatus::fromFailure(output: $this->execution->output())->hasStopped()
             ? $this->execution
             : $this->successful();
     }

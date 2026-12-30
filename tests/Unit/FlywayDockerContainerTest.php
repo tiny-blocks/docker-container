@@ -44,7 +44,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then Flyway should keep its own default, which disables clean */
-        self::assertStringNotContainsString('FLYWAY_CLEAN_DISABLED', $this->client->getExecutedCommandLines()[0]);
+        self::assertStringNotContainsString('FLYWAY_CLEAN_DISABLED', $this->client->executedCommandLines()[0]);
     }
 
     public function testWithNetworkThenFlywayJoinsTheNetwork(): void
@@ -60,7 +60,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the network should be created and joined */
-        $commandLines = implode(PHP_EOL, $this->client->getExecutedCommandLines());
+        $commandLines = implode(PHP_EOL, $this->client->executedCommandLines());
         self::assertStringContainsString('--network=test-network', $commandLines);
         $template = 'docker network create --label %1$s=true --label %1$s.run=%2$s-%3$d --label %1$s.runner=%2$s %4$s';
         self::assertStringContainsString(
@@ -90,7 +90,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the overridden table should replace the default one */
-        $commandLines = implode(PHP_EOL, $this->client->getExecutedCommandLines());
+        $commandLines = implode(PHP_EOL, $this->client->executedCommandLines());
         self::assertStringContainsString('FLYWAY_TABLE=flyway_history', $commandLines);
         self::assertStringNotContainsString('FLYWAY_TABLE=schema_history', $commandLines);
     }
@@ -110,9 +110,9 @@ final class FlywayDockerContainerTest extends TestCase
         self::assertSame(
             ['repair', 'docker start --attach 6acae5967be0', 'docker rm --force --volumes 6acae5967be0'],
             [
-                array_last($this->client->getExecutedArguments()[0]),
-                $this->client->getExecutedCommandLines()[1],
-                $this->client->getExecutedCommandLines()[2]
+                array_last($this->client->executedArguments()[0]),
+                $this->client->executedCommandLines()[1],
+                $this->client->executedCommandLines()[2]
             ]
         );
     }
@@ -132,9 +132,9 @@ final class FlywayDockerContainerTest extends TestCase
         self::assertSame(
             ['migrate', 'docker start --attach 6acae5967be0', 'docker rm --force --volumes 6acae5967be0'],
             [
-                array_last($this->client->getExecutedArguments()[0]),
-                $this->client->getExecutedCommandLines()[1],
-                $this->client->getExecutedCommandLines()[2]
+                array_last($this->client->executedArguments()[0]),
+                $this->client->executedCommandLines()[1],
+                $this->client->executedCommandLines()[2]
             ]
         );
     }
@@ -160,7 +160,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the overridden schema should replace the detected one */
-        $commandLines = implode(PHP_EOL, $this->client->getExecutedCommandLines());
+        $commandLines = implode(PHP_EOL, $this->client->executedCommandLines());
         self::assertStringContainsString('FLYWAY_SCHEMAS=custom_schema', $commandLines);
         self::assertStringNotContainsString('FLYWAY_SCHEMAS=original', $commandLines);
     }
@@ -187,7 +187,7 @@ final class FlywayDockerContainerTest extends TestCase
         /** @Then the history table should default to "schema_history" */
         self::assertStringContainsString(
             'FLYWAY_TABLE=schema_history',
-            implode(PHP_EOL, $this->client->getExecutedCommandLines())
+            implode(PHP_EOL, $this->client->executedCommandLines())
         );
     }
 
@@ -206,9 +206,9 @@ final class FlywayDockerContainerTest extends TestCase
         self::assertSame(
             ['validate', 'docker start --attach 6acae5967be0', 'docker rm --force --volumes 6acae5967be0'],
             [
-                array_last($this->client->getExecutedArguments()[0]),
-                $this->client->getExecutedCommandLines()[1],
-                $this->client->getExecutedCommandLines()[2]
+                array_last($this->client->executedArguments()[0]),
+                $this->client->executedCommandLines()[1],
+                $this->client->executedCommandLines()[2]
             ]
         );
     }
@@ -226,7 +226,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the number of retries should be passed to Flyway */
-        self::assertStringContainsString('FLYWAY_CONNECT_RETRIES=10', $this->client->getExecutedCommandLines()[0]);
+        self::assertStringContainsString('FLYWAY_CONNECT_RETRIES=10', $this->client->executedCommandLines()[0]);
     }
 
     public function testWithMigrationsThenCopiesThemBeforeFlywayStarts(): void
@@ -244,11 +244,11 @@ final class FlywayDockerContainerTest extends TestCase
         /** @Then Flyway should point at the migrations, copied after creation and before the attached start */
         self::assertContains(
             'FLYWAY_LOCATIONS=filesystem:/flyway/migrations',
-            $this->client->getExecutedArguments()[0]
+            $this->client->executedArguments()[0]
         );
         self::assertSame(
             'docker cp /host/migrations 6acae5967be0:/flyway/migrations',
-            $this->client->getExecutedCommandLines()[1]
+            $this->client->executedCommandLines()[1]
         );
     }
 
@@ -266,7 +266,7 @@ final class FlywayDockerContainerTest extends TestCase
         /** @Then Flyway should start with the C1 compiler only and the serial collector */
         self::assertContains(
             'JAVA_ARGS=-XX:TieredStopAtLevel=1 -XX:+UseSerialGC',
-            $this->client->getExecutedArguments()[0]
+            $this->client->executedArguments()[0]
         );
     }
 
@@ -285,7 +285,7 @@ final class FlywayDockerContainerTest extends TestCase
         $execution = $flyway->migrate();
 
         /** @Then the outcome should carry the Flyway output */
-        self::assertSame('Successfully applied 2 migrations', $execution->getOutput());
+        self::assertSame('Successfully applied 2 migrations', $execution->output());
     }
 
     public function testWithCredentialsThenOverridesTheSourceCredentials(): void
@@ -309,7 +309,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the overriding credentials should replace the root ones */
-        $commandLines = implode(PHP_EOL, $this->client->getExecutedCommandLines());
+        $commandLines = implode(PHP_EOL, $this->client->executedCommandLines());
         self::assertStringContainsString('FLYWAY_USER=admin', $commandLines);
         self::assertStringContainsString('FLYWAY_PASSWORD=secret', $commandLines);
         self::assertStringNotContainsString('FLYWAY_USER=root', $commandLines);
@@ -328,7 +328,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the wait for Flyway to exit should be bounded by the given timeout */
-        self::assertSame([300, 45], $this->client->getRequestedTimeouts());
+        self::assertSame([300, 45], $this->client->requestedTimeouts());
     }
 
     public function testWithEnvironmentVariableThenPassesTheFlywaySetting(): void
@@ -346,7 +346,7 @@ final class FlywayDockerContainerTest extends TestCase
         /** @Then the setting should be passed to Flyway */
         self::assertStringContainsString(
             'FLYWAY_PLACEHOLDERS_TENANT=acme',
-            $this->client->getExecutedCommandLines()[0]
+            $this->client->executedCommandLines()[0]
         );
     }
 
@@ -370,7 +370,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the Flyway container should carry the JDBC URL and the root credentials of the MySQL container */
-        $commandLines = implode(PHP_EOL, $this->client->getExecutedCommandLines());
+        $commandLines = implode(PHP_EOL, $this->client->executedCommandLines());
         self::assertStringContainsString('FLYWAY_URL=jdbc:mysql://source-db:3306/app_database', $commandLines);
         self::assertStringContainsString('FLYWAY_USER=root', $commandLines);
         self::assertStringContainsString('FLYWAY_PASSWORD=root', $commandLines);
@@ -388,7 +388,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->withSource(container: $mySQL);
 
         /** @Then no Docker command should have been issued */
-        self::assertSame([], $this->client->getExecutedArguments());
+        self::assertSame([], $this->client->executedArguments());
     }
 
     public function testMigrateWhenFlywayFailsThenFlywayContainerIsRemoved(): void
@@ -409,7 +409,7 @@ final class FlywayDockerContainerTest extends TestCase
             /** @Then the Flyway container should have been removed */
             self::assertSame(
                 'docker rm --force --volumes 6acae5967be0',
-                array_last($this->client->getExecutedCommandLines())
+                array_last($this->client->executedCommandLines())
             );
         }
     }
@@ -436,7 +436,7 @@ final class FlywayDockerContainerTest extends TestCase
         /** @Then the target schema should be the MySQL database */
         self::assertStringContainsString(
             'FLYWAY_SCHEMAS=products',
-            implode(PHP_EOL, $this->client->getExecutedCommandLines())
+            implode(PHP_EOL, $this->client->executedCommandLines())
         );
     }
 
@@ -452,7 +452,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the wait for Flyway to exit should be bounded by 120 seconds */
-        self::assertSame([300, 120], $this->client->getRequestedTimeouts());
+        self::assertSame([300, 120], $this->client->requestedTimeouts());
     }
 
     public function testWithTimeoutThenLeavesTheOriginalDefinitionUntouched(): void
@@ -470,7 +470,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then it should still wait up to the default timeout */
-        self::assertSame([300, 120], $this->client->getRequestedTimeouts());
+        self::assertSame([300, 120], $this->client->requestedTimeouts());
     }
 
     public function testWithMigrationNamingValidationThenEnablesTheValidation(): void
@@ -488,7 +488,7 @@ final class FlywayDockerContainerTest extends TestCase
         /** @Then the validation should be enabled in Flyway */
         self::assertStringContainsString(
             'FLYWAY_VALIDATE_MIGRATION_NAMING=true',
-            $this->client->getExecutedCommandLines()[0]
+            $this->client->executedCommandLines()[0]
         );
     }
 
@@ -515,7 +515,7 @@ final class FlywayDockerContainerTest extends TestCase
         self::assertCount(
             1,
             array_filter(
-                $this->client->getExecutedCommandLines(),
+                $this->client->executedCommandLines(),
                 static fn(string $commandLine): bool => str_contains($commandLine, 'mysqladmin ping')
             )
         );
@@ -533,7 +533,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the Flyway container should be created without automatic removal, so its exit is observed */
-        self::assertNotContains('--rm', $this->client->getExecutedArguments()[0]);
+        self::assertNotContains('--rm', $this->client->executedArguments()[0]);
     }
 
     public function testMigrateWhenTwoFlywayContainersRunThenEachHasItsOwnName(): void
@@ -558,8 +558,8 @@ final class FlywayDockerContainerTest extends TestCase
 
         /** @Then each run should have created its container under a distinct name */
         self::assertNotSame(
-            $this->client->getExecutedArguments()[0][5],
-            $this->client->getExecutedArguments()[3][5]
+            $this->client->executedArguments()[0][5],
+            $this->client->executedArguments()[3][5]
         );
     }
 
@@ -589,7 +589,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->cleanAndMigrate();
 
         /** @Then Flyway should clean and migrate the database of the definition */
-        $commandLines = implode(PHP_EOL, $this->client->getExecutedCommandLines());
+        $commandLines = implode(PHP_EOL, $this->client->executedCommandLines());
         self::assertStringContainsString('FLYWAY_URL=jdbc:mysql://shared-db:3306/billing/2026?', $commandLines);
         self::assertStringContainsString('FLYWAY_SCHEMAS=billing/2026 ', $commandLines);
     }
@@ -646,7 +646,7 @@ final class FlywayDockerContainerTest extends TestCase
         /** @Then Flyway should be created with clean enabled and the clean and migrate commands */
         self::assertStringEndsWith(
             '--env FLYWAY_CLEAN_DISABLED=false flyway/flyway:12-alpine clean migrate',
-            $this->client->getExecutedCommandLines()[0]
+            $this->client->executedCommandLines()[0]
         );
     }
 
@@ -670,7 +670,7 @@ final class FlywayDockerContainerTest extends TestCase
             /** @Then the Flyway container still running should have been removed */
             self::assertSame(
                 'docker rm --force --volumes 6acae5967be0',
-                array_last($this->client->getExecutedCommandLines())
+                array_last($this->client->executedCommandLines())
             );
         }
     }
@@ -693,9 +693,9 @@ final class FlywayDockerContainerTest extends TestCase
         $template = 'docker run --rm -d --name tiny-blocks-reaper-%s ';
         self::assertStringStartsWith(
             sprintf($template, gethostname()),
-            $this->client->getExecutedCommandLines()[0]
+            $this->client->executedCommandLines()[0]
         );
-        self::assertStringStartsWith('docker create', $this->client->getExecutedCommandLines()[1]);
+        self::assertStringStartsWith('docker create', $this->client->executedCommandLines()[1]);
     }
 
     public function testCleanAndMigrateSchemasThenRunsOneFlywayContainerForEverySchema(): void
@@ -719,7 +719,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->cleanAndMigrateSchemas(schemas: ['app_0', 'app_1', 'app_2']);
 
         /** @Then MySQL should be checked once, and Flyway created, copied, run and removed once for all schemas */
-        $commandLines = $this->client->getExecutedCommandLines();
+        $commandLines = $this->client->executedCommandLines();
         self::assertSame(
             [
                 'mysqladmin ping'       => 1,
@@ -774,7 +774,7 @@ final class FlywayDockerContainerTest extends TestCase
                 'app_0',
                 'app_1'
             ],
-            array_slice($this->client->getExecutedArguments()[0], -6)
+            array_slice($this->client->executedArguments()[0], -6)
         );
     }
 
@@ -791,7 +791,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the creation should be bounded by the pull timeout, and the run by the default timeout */
-        self::assertSame([600, 120], $this->client->getRequestedTimeouts());
+        self::assertSame([600, 120], $this->client->requestedTimeouts());
     }
 
     public function testMigrateWhenFlywayCannotBeCreatedThenDockerCommandExecutionFailed(): void
@@ -846,7 +846,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->cleanAndMigrateSchemas(schemas: ['app']);
 
         /** @Then the container should start the shell instead of Flyway, with clean enabled */
-        $commandLine = $this->client->getExecutedCommandLines()[0];
+        $commandLine = $this->client->executedCommandLines()[0];
         self::assertStringContainsString('--entrypoint sh ', $commandLine);
         self::assertStringContainsString('--env FLYWAY_CLEAN_DISABLED=false ', $commandLine);
     }
@@ -889,7 +889,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
 
         /** @Then the copy and the removal should carry it, while the creation and the run keep their own */
-        self::assertSame([300, 600, 120, 600], $this->client->getRequestedTimeouts());
+        self::assertSame([300, 600, 120, 600], $this->client->requestedTimeouts());
     }
 
     public function testCleanAndMigrateSchemasWhenTimeoutIsGivenThenWaitsUpToThatTimeoutPerSchema(): void
@@ -905,7 +905,7 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->cleanAndMigrateSchemas(schemas: ['app_0', 'app_1', 'app_2']);
 
         /** @Then the run should wait up to fifty seconds for each of the three schemas */
-        self::assertSame([300, 150], $this->client->getRequestedTimeouts());
+        self::assertSame([300, 150], $this->client->requestedTimeouts());
     }
 
     public function testWithEnvironmentVariableWhenJavaArgumentsAreGivenThenTheyReplaceTheTunedJvm(): void
@@ -922,7 +922,7 @@ final class FlywayDockerContainerTest extends TestCase
 
         /** @Then the JVM arguments given should be the only ones Flyway receives */
         $javaArguments = array_values(array_filter(
-            $this->client->getExecutedArguments()[0],
+            $this->client->executedArguments()[0],
             static fn(string $argument): bool => str_starts_with($argument, 'JAVA_ARGS=')
         ));
         self::assertSame(['JAVA_ARGS=-Xmx256m'], $javaArguments);
@@ -949,7 +949,7 @@ final class FlywayDockerContainerTest extends TestCase
             /** @Then the Flyway container should have been removed */
             self::assertSame(
                 'docker rm --force --volumes 6acae5967be0',
-                array_last($this->client->getExecutedCommandLines())
+                array_last($this->client->executedCommandLines())
             );
         }
     }
@@ -966,6 +966,6 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->cleanAndMigrateSchemas(schemas: ['app_0', 'app_1']);
 
         /** @Then the creation should be bounded by the pull timeout, and the run by two minutes per schema */
-        self::assertSame([300, 240], $this->client->getRequestedTimeouts());
+        self::assertSame([300, 240], $this->client->requestedTimeouts());
     }
 }

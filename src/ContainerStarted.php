@@ -16,6 +16,20 @@ use TinyBlocks\Time\Duration;
 interface ContainerStarted
 {
     /**
+     * Returns the unique identifier of the container.
+     *
+     * @return string The container ID.
+     */
+    public function id(): string;
+
+    /**
+     * Returns the name assigned to the container.
+     *
+     * @return string The container name.
+     */
+    public function name(): string;
+
+    /**
      * Stops the running container gracefully.
      *
      * <p>Docker forces the stop with SIGKILL once the grace period elapses.</p>
@@ -27,25 +41,11 @@ interface ContainerStarted
     public function stop(Duration $gracePeriod): ExecutionCompleted;
 
     /**
-     * Returns the unique identifier of the container.
-     *
-     * @return string The container ID.
-     */
-    public function getId(): string;
-
-    /**
-     * Returns the name assigned to the container.
-     *
-     * @return string The container name.
-     */
-    public function getName(): string;
-
-    /**
      * Returns the network address of the container.
      *
      * @return Address The container's network address.
      */
-    public function getAddress(): Address;
+    public function address(): Address;
 
     /**
      * Executes commands inside the running container.
@@ -61,5 +61,5 @@ interface ContainerStarted
      *
      * @return EnvironmentVariables The container's environment variables.
      */
-    public function getEnvironmentVariables(): EnvironmentVariables;
+    public function environmentVariables(): EnvironmentVariables;
 }

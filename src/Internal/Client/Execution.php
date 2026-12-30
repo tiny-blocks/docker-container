@@ -31,7 +31,7 @@ final readonly class Execution implements ExecutionCompleted
         return new Execution(output: $failure->getMessage(), exitCode: null);
     }
 
-    public function getOutput(): string
+    public function output(): string
     {
         return $this->output;
     }

@@ -42,7 +42,7 @@ final class CommandLineDockerClientTest extends TestCase
 
         /** @Then the output should contain the expected result */
         self::assertTrue($execution->isSuccessful());
-        self::assertStringContainsString('Hello', $execution->getOutput());
+        self::assertStringContainsString('Hello', $execution->output());
     }
 
     public function testReadLogsWhenDockerFailsThenTheFailureIsReturned(): void
@@ -55,7 +55,7 @@ final class CommandLineDockerClientTest extends TestCase
 
         /** @Then the execution should carry the failure */
         self::assertFalse($execution->isSuccessful());
-        self::assertSame("No such container\n", $execution->getOutput());
+        self::assertSame("No such container\n", $execution->output());
     }
 
     public function testExecuteWhenCommandFailsThenErrorOutputIsReturned(): void
@@ -68,7 +68,7 @@ final class CommandLineDockerClientTest extends TestCase
 
         /** @Then the execution should indicate failure and carry the error output */
         self::assertFalse($execution->isSuccessful());
-        self::assertStringContainsString('No such file or directory', $execution->getOutput());
+        self::assertStringContainsString('No such file or directory', $execution->output());
     }
 
     #[RunInSeparateProcess]
@@ -88,7 +88,7 @@ final class CommandLineDockerClientTest extends TestCase
 
         /** @Then both lines should be in the output, in the order they were written */
         self::assertTrue($execution->isSuccessful());
-        self::assertSame("ready\nlistening\n", $execution->getOutput());
+        self::assertSame("ready\nlistening\n", $execution->output());
     }
 
     public function testFollowLogsWhenCommandIsStillWritingThenTheStreamIsOpen(): void
@@ -129,7 +129,7 @@ final class CommandLineDockerClientTest extends TestCase
 
         /** @Then the execution should carry the standard output */
         self::assertFalse($execution->isSuccessful());
-        self::assertSame("3 tests failed\n", $execution->getOutput());
+        self::assertSame("3 tests failed\n", $execution->output());
     }
 
     public function testExecuteWithTimeoutWhenCommandEndsWithinTimeoutThenItSucceeds(): void
@@ -209,7 +209,7 @@ final class CommandLineDockerClientTest extends TestCase
         $execution = $this->client->execute(command: new CommandMock(command: 'docker start'));
 
         /** @Then the execution should carry the error output only */
-        self::assertSame("cause\n", $execution->getOutput());
+        self::assertSame("cause\n", $execution->output());
     }
 
     public function testFollowLogsWhenContainerStopsThenTheStreamCarriesEverythingItWrote(): void
@@ -225,7 +225,7 @@ final class CommandLineDockerClientTest extends TestCase
 
         /** @Then it should carry everything the container wrote */
         $stream->close();
-        self::assertSame("logs --follow 6acae5967be0\nfatal\n", $execution->getOutput());
+        self::assertSame("logs --follow 6acae5967be0\nfatal\n", $execution->output());
     }
 
     public function testExecuteWithTimeoutWhenItElapsesThenTheFailureCarriesWhatWasWritten(): void
@@ -255,7 +255,7 @@ final class CommandLineDockerClientTest extends TestCase
 
         /** @Then the lines of both outputs should keep their order */
         self::assertTrue($execution->isSuccessful());
-        self::assertSame("logs 6acae5967be0\nfirst\nsecond\nthird\n", $execution->getOutput());
+        self::assertSame("logs 6acae5967be0\nfirst\nsecond\nthird\n", $execution->output());
     }
 
     public function testReadLogsWithTimeoutWhenItElapsesThenTheFailureCarriesWhatWasWritten(): void
@@ -286,7 +286,7 @@ final class CommandLineDockerClientTest extends TestCase
 
         /** @Then the execution should carry the standard output only */
         self::assertTrue($execution->isSuccessful());
-        self::assertSame("outcome\n", $execution->getOutput());
+        self::assertSame("outcome\n", $execution->output());
     }
 
     public function testReadLastLogsWithTimeoutWhenItElapsesThenTheFailureCarriesWhatWasWritten(): void

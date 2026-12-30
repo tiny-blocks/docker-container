@@ -166,7 +166,7 @@ final readonly class MySQLDockerContainer
      * started is handed over only once it is ready. The setup statements are idempotent.</p>
      *
      * <p>The database of this definition is created in a container started with another one too, and the user of
-     * this definition receives access to it. getJdbcUrl() then points to the database of this definition. The root
+     * this definition receives access to it. jdbcUrl() then points to the database of this definition. The root
      * password stays the one of the running container.</p>
      *
      * @param array<int, string> $commands The arguments passed to a new MySQL server on startup.

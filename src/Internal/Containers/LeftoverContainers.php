@@ -29,7 +29,7 @@ final readonly class LeftoverContainers
             return;
         }
 
-        Collection::createFrom(elements: explode(PHP_EOL, trim($listing->getOutput())))
+        Collection::createFrom(elements: explode(PHP_EOL, trim($listing->output())))
             ->filter()
             ->each(actions: fn(string $id) => $this->remove(id: ContainerId::from(value: $id)));
     }

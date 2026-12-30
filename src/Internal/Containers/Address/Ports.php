@@ -59,7 +59,7 @@ final readonly class Ports implements ContainerPorts, MappedPorts
         return ($this->exposedPorts[0] ?? null);
     }
 
-    public function getPortForConnection(): ?int
+    public function portForConnection(): ?int
     {
         return HostEnvironment::isInsideDocker()
             ? $this->firstExposedPort()

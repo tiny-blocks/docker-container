@@ -20,20 +20,20 @@ final readonly class ContainerInspector
         $execution = new StrictExecutor(client: $this->client)
             ->executeToleratingAbsence(command: DockerInspect::from(id: $id));
 
-        return ContainerInspection::tryFrom(output: $execution->getOutput());
+        return ContainerInspection::tryFrom(output: $execution->output());
     }
 
     public function named(Name $name): ?ContainerInspection
     {
         $execution = $this->client->execute(command: DockerLookup::from(name: $name));
-        $inspection = ContainerInspection::tryFrom(output: $execution->getOutput());
+        $inspection = ContainerInspection::tryFrom(output: $execution->output());
 
         return $inspection?->belongsTo(name: $name) === true ? $inspection : null;
     }
 
     public function statusOf(ContainerId $id): ContainerStatus
     {
-        $output = $this->client->execute(command: DockerInspect::from(id: $id))->getOutput();
+        $output = $this->client->execute(command: DockerInspect::from(id: $id))->output();
 
         return (
             ContainerInspection::tryFrom(output: $output)?->status() ?? ContainerStatus::fromFailure(output: $output)

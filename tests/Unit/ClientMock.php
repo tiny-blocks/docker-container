@@ -73,6 +73,16 @@ final class ClientMock implements DockerClient
         return new ExecutionCompletedMock(output: (string)$output, successful: $isSuccessful);
     }
 
+    public function executedArguments(): array
+    {
+        return $this->executedArguments;
+    }
+
+    public function requestedTimeouts(): array
+    {
+        return $this->requestedTimeouts;
+    }
+
     public function executeWithTimeout(DockerCommandWithTimeout $command): ExecutionCompleted
     {
         $this->requestedTimeouts[] = $command->timeout()->toSeconds();
@@ -80,14 +90,9 @@ final class ClientMock implements DockerClient
         return $this->execute(command: $command);
     }
 
-    public function getExecutedArguments(): array
+    public function executedCommandLines(): array
     {
-        return $this->executedArguments;
-    }
-
-    public function getRequestedTimeouts(): array
-    {
-        return $this->requestedTimeouts;
+        return array_map(static fn(array $arguments): string => implode(' ', $arguments), $this->executedArguments);
     }
 
     public function withDockerCopyResponse(string $output, bool $isSuccessful = true): void
@@ -108,11 +113,6 @@ final class ClientMock implements DockerClient
     public function withDockerStopResponse(string $output, bool $isSuccessful = true): void
     {
         $this->responses['docker stop'][] = [$output, $isSuccessful];
-    }
-
-    public function getExecutedCommandLines(): array
-    {
-        return array_map(static fn(array $arguments): string => implode(' ', $arguments), $this->executedArguments);
     }
 
     public function withDockerListException(Throwable $exception): void

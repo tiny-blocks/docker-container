@@ -12,7 +12,7 @@ final readonly class ExecutionCompletedMock implements ExecutionCompleted
     {
     }
 
-    public function getOutput(): string
+    public function output(): string
     {
         return $this->output;
     }

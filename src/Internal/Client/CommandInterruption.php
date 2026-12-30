@@ -33,7 +33,7 @@ final readonly class CommandInterruption
         $template = '%s Output: <%s>.';
 
         return DockerCommandExecutionFailed::from(
-            reason: sprintf($template, $reason, OutputTail::from(output: $execution->getOutput())->toString()),
+            reason: sprintf($template, $reason, OutputTail::from(output: $execution->output())->toString()),
             command: $command
         );
     }

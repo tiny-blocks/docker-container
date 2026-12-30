@@ -16,12 +16,12 @@ final readonly class JdbcUrl
 
     public static function from(string $database, ContainerStarted $containerStarted): JdbcUrl
     {
-        $address = $containerStarted->getAddress();
+        $address = $containerStarted->address();
 
         return new JdbcUrl(
-            port: ($address->getPorts()->firstExposedPort() ?? self::DEFAULT_MYSQL_PORT),
+            port: ($address->ports()->firstExposedPort() ?? self::DEFAULT_MYSQL_PORT),
             database: $database,
-            hostname: $address->getHostname()
+            hostname: $address->hostname()
         );
     }
 

@@ -18,22 +18,22 @@ final readonly class Address implements ContainerAddress
         return new Address(ip: $ip, ports: $ports, hostname: $hostname);
     }
 
-    public function getIp(): string
+    public function ip(): string
     {
         return $this->ip->value;
     }
 
-    public function getPorts(): Ports
+    public function ports(): Ports
     {
         return $this->ports;
     }
 
-    public function getHostname(): string
+    public function hostname(): string
     {
         return $this->hostname->value;
     }
 
-    public function getHostForConnection(): string
+    public function hostForConnection(): string
     {
         return HostEnvironment::isInsideDocker()
             ? $this->hostname->value

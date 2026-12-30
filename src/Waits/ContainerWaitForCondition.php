@@ -44,7 +44,7 @@ final readonly class ContainerWaitForCondition implements ContainerWaitAfterStar
     public function waitAfter(ContainerStarted $containerStarted): void
     {
         if (!$containerStarted instanceof InspectableContainer) {
-            throw new ContainerNotInspectable(name: $containerStarted->getName());
+            throw new ContainerNotInspectable(name: $containerStarted->name());
         }
 
         $condition = new ConditionOnContainer(condition: $this->condition, container: $containerStarted);

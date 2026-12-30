@@ -21,7 +21,7 @@ final readonly class NetworkCreation
     public function causeOf(Throwable $failure): Throwable
     {
         $wasRefused = !$this->execution->isSuccessful()
-            && !str_contains($this->execution->getOutput(), self::EXISTING_NETWORK);
+            && !str_contains($this->execution->output(), self::EXISTING_NETWORK);
 
         return $wasRefused && $this->network->isMissingAccordingTo(reason: $failure->getMessage())
             ? DockerCommandExecutionFailed::fromCommand(

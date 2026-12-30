@@ -55,7 +55,7 @@ final readonly class ContainerLauncher
         $dockerCreate = DockerCreate::from(commands: $commands, definition: $definition);
 
         try {
-            $id = ContainerId::from(value: $executor->executeWithTimeout(command: $dockerCreate)->getOutput());
+            $id = ContainerId::from(value: $executor->executeWithTimeout(command: $dockerCreate)->output());
         } catch (DockerCommandExecutionFailed $failure) {
             $leftovers->removeNeverStarted(name: $definition->name);
 
