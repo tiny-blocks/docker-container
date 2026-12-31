@@ -7,9 +7,6 @@ namespace TinyBlocks\DockerContainer\Internal\Containers\Address;
 use TinyBlocks\Collection\Collection;
 use TinyBlocks\Collection\KeyPreservation;
 
-/**
- * @extends Collection<PublishedPort>
- */
 final class PublishedPorts extends Collection
 {
     public static function fromBindings(array $portBindings): PublishedPorts

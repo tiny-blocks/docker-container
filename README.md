@@ -91,7 +91,7 @@ $port = $redis->mappedPorts()->connectionPortOf(portOnContainer: 6379);
 $connection = stream_socket_client(sprintf('tcp://%s:%d', $host, $port));
 
 fwrite($connection, "PING\r\n");
-echo fgets($connection); # +PONG
+trim(fgets($connection)); # +PONG
 ```
 
 The short examples below use this `$definition` and this `$redis`. The classes are in `TinyBlocks\DockerContainer`, the
@@ -157,7 +157,8 @@ $definition = $definition->withEnvironmentVariable(key: 'APP_ENV', value: 'testi
 #### GenericDockerContainer::copyToContainer
 
 Copies a file or a directory into the container before it starts, so its command already sees it. The path is one that
-PHP can read, also when PHP runs in a container.
+PHP can read, also when PHP runs in a container. A directory goes inside the one of the container when that one already
+exists. End its path with `/.` to copy only its files.
 
 ```php
 $definition = $definition->copyToContainer(pathOnHost: __DIR__ . '/fixtures', pathOnContainer: '/fixtures');
@@ -236,11 +237,21 @@ Waits before the container is created, for another one that it depends on. It ta
 [ContainerWaitBeforeStarted](#containerwaitbeforestarted), such as
 [ContainerWaitForDependency](#containerwaitfordependency). Several waits apply in the order they were added.
 
+```php
+$isReady = MySQLReady::from(container: $mySQL);
+$definition = $definition->withWaitBeforeRun(wait: ContainerWaitForDependency::untilReady(condition: $isReady));
+```
+
 #### GenericDockerContainer::withWaitAfterStarted
 
 Waits after the start, since a container that started may not accept connections yet. It takes a
 [ContainerWaitAfterStarted](#containerwaitafterstarted), such as
 [ContainerWaitForCondition](#containerwaitforcondition). Several waits apply in the order they were added.
+
+```php
+$wait = ContainerWaitForCondition::untilSatisfied(condition: PortListening::on(portOnContainer: 6379));
+$definition = $definition->withWaitAfterStarted(wait: $wait);
+```
 
 A container that [GenericDockerContainer::runIfNotExists](#genericdockercontainerrunifnotexists) reuses is not waited
 for. Use [GenericDockerContainer::withReadiness](#genericdockercontainerwithreadiness) for that.
@@ -354,9 +365,17 @@ The interface of every started container. [InspectableContainer](#inspectablecon
 
 Returns the ID, in its short form of 12 characters.
 
+```php
+strlen($redis->id()); # 12
+```
+
 #### ContainerStarted::name
 
 Returns the name.
+
+```php
+$definition->withName(name: 'orders-queue')->run()->name(); # orders-queue
+```
 
 #### ContainerStarted::address
 
@@ -462,8 +481,13 @@ A [ContainerStarted](#containerstarted) that every process that uses its name sh
 
 #### SharedContainer::wasReused
 
-Tells whether it was already running, so the first process alone prepares it, as in the example of
-[GenericDockerContainer::runIfNotExists](#genericdockercontainerrunifnotexists).
+Tells whether it was already running, so the first process alone prepares it.
+
+```php
+$cache = GenericDockerContainer::from(image: 'redis:8-alpine')->withName(name: 'orders-cache');
+$cache->runIfNotExists()->wasReused(); # false
+$cache->runIfNotExists()->wasReused(); # true
+```
 
 ### ExecutionCompleted
 
@@ -471,11 +495,22 @@ The result of a command.
 
 #### ExecutionCompleted::output
 
-Returns what the command wrote. When it failed, it is its error output, or its normal output when it wrote no error.
+Returns what the command wrote, with the line break at the end of it. When it failed, it is its error output, or its
+normal output when it wrote no error.
+
+```php
+$redis->executeAfterStarted(commands: ['redis-cli', 'set', 'currency', 'BRL'])->output(); # OK
+$redis->executeAfterStarted(commands: ['ls', '/invoices'])->output(); # ls: /invoices: No such file or directory
+```
 
 #### ExecutionCompleted::isSuccessful
 
 Tells whether the command succeeded.
+
+```php
+$redis->executeAfterStarted(commands: ['test', '-d', '/data'])->isSuccessful();     # true
+$redis->executeAfterStarted(commands: ['test', '-d', '/invoices'])->isSuccessful(); # false
+```
 
 ### Address
 
@@ -487,17 +522,34 @@ name of the container and to its own port. [Address::hostForConnection](#address
 
 Returns the host to connect to.
 
+```php
+$address = $redis->address();
+$url = sprintf('redis://%s:%d', $address->hostForConnection(), $address->ports()->portForConnection());
+```
+
 #### Address::ports
 
 Returns the [Ports](#ports).
+
+```php
+$redis->address()->ports()->exposedPorts(); # [6379]
+```
 
 #### Address::hostname
 
 Returns the name inside Docker.
 
+```php
+$redis->address()->hostname() === $redis->name(); # true
+```
+
 #### Address::ip
 
 Returns the IP inside Docker.
+
+```php
+$redis->address()->ip(); # An IP of the network, such as 172.18.0.2.
+```
 
 ### Ports
 
@@ -507,21 +559,42 @@ The ports of a container. When there is more than one, use [MappedPorts](#mapped
 
 Returns the port to connect to, of the first port, or `null` when there is none.
 
+```php
+$redis->address()->ports()->portForConnection(); # 6379 inside Docker, such as 49154 on the host.
+```
+
 #### Ports::hostPorts
 
 Returns all the mapped ports of the host.
+
+```php
+count($redis->address()->ports()->hostPorts()); # 1
+```
 
 #### Ports::firstHostPort
 
 Returns the first mapped port of the host, or `null` when none is mapped.
 
+```php
+$port = $redis->address()->ports()->firstHostPort();
+$port === $redis->mappedPorts()->hostPortOf(portOnContainer: 6379); # true
+```
+
 #### Ports::exposedPorts
 
 Returns all the ports inside the container.
 
+```php
+$mySQL->address()->ports()->exposedPorts(); # [3306, 33060]
+```
+
 #### Ports::firstExposedPort
 
 Returns the first port inside the container, or `null` when there is none.
+
+```php
+$mySQL->address()->ports()->firstExposedPort(); # 3306
+```
 
 ### MappedPorts
 
@@ -551,6 +624,12 @@ The environment variables of a started container.
 #### EnvironmentVariables::valueBy
 
 Returns the value of a variable, or an empty text when it is not set.
+
+```php
+$variables = $redis->environmentVariables();
+$variables->valueBy(key: 'APP_ENV');          # testing
+$variables->valueBy(key: 'APP_DEBUG') === ''; # true
+```
 
 ### ContainerWaitForCondition
 
@@ -585,9 +664,18 @@ logs, as soon as the container stops. When Docker removes the logs before they a
 
 Creates the wait for a condition.
 
+```php
+$wait = ContainerWaitForCondition::untilSatisfied(condition: HealthCheckPassing::ofImage());
+```
+
 #### ContainerWaitForCondition::withTimeout
 
 Sets how long to wait.
+
+```php
+$wait = ContainerWaitForCondition::untilSatisfied(condition: HttpSuccessful::at(path: '/health', portOnContainer: 8080))
+    ->withTimeout(timeout: Duration::fromMinutes(minutes: 2));
+```
 
 A Docker command that a condition runs receives only the time that is left, one second at least. One that hangs is given
 up, and may go on inside the container. The limit is also for a container that the condition starts, with the download
@@ -630,9 +718,18 @@ Raises `ContainerWaitTimeout` when the time ends.
 
 Creates the wait for a dependency.
 
+```php
+$wait = ContainerWaitForDependency::untilReady(condition: MySQLReady::from(container: $mySQL));
+```
+
 #### ContainerWaitForDependency::withTimeout
 
 Sets how long to wait, by the rules of [ContainerWaitForCondition::withTimeout](#containerwaitforconditionwithtimeout).
+
+```php
+$wait = ContainerWaitForDependency::untilReady(condition: MySQLReady::from(container: $mySQL))
+    ->withTimeout(timeout: Duration::fromSeconds(seconds: 90));
+```
 
 ### ContainerWaitForTime
 
@@ -657,6 +754,11 @@ Implement it for one of your own.
 
 Returns when the wait is over. It receives the [ContainerStarted](#containerstarted). The library calls it.
 
+```php
+$wait = ContainerWaitForCondition::untilSatisfied(condition: ContainerRunning::create());
+$wait->waitAfter(containerStarted: $redis);
+```
+
 In [ContainerWaitForCondition](#containerwaitforcondition), a call of your own raises `ContainerNotInspectable` when the
 container is not an [InspectableContainer](#inspectablecontainer).
 
@@ -668,6 +770,10 @@ Implement it for one of your own.
 #### ContainerWaitBeforeStarted::waitBefore
 
 Returns when the wait is over. The library calls it.
+
+```php
+ContainerWaitForTime::forDuration(duration: Duration::fromSeconds(seconds: 1))->waitBefore();
+```
 
 ### CommandSuccessful
 
@@ -795,6 +901,11 @@ $redis->stopOnShutdown();
 Returns whether the condition holds now. It receives the started container as an
 [InspectableContainer](#inspectablecontainer). A `DockerCommandExecutionFailed` that it raises counts as not yet.
 
+```php
+new FileExists(path: '/etc/hostname')->isSatisfiedBy(container: $redis);      # true
+new FileExists(path: '/data/invoices.csv')->isSatisfiedBy(container: $redis); # false
+```
+
 ### MySQLReady
 
 A [ContainerReady](#containerready) that holds when the MySQL server of a started container answers. It is in
@@ -803,8 +914,11 @@ itself.
 
 #### MySQLReady::from
 
-Creates the condition from a [ContainerStarted](#containerstarted), as in the example of
-[ContainerWaitForDependency](#containerwaitfordependency).
+Creates the condition from a [ContainerStarted](#containerstarted).
+
+```php
+MySQLReady::from(container: $mySQL)->isReady(); # true
+```
 
 ### ContainerReady
 
@@ -814,6 +928,10 @@ it for a dependency that is not MySQL.
 #### ContainerReady::isReady
 
 Returns whether the dependency is ready now.
+
+```php
+MySQLReady::from(container: $redis)->isReady(); # false
+```
 
 ### MySQLDockerContainer
 
@@ -856,6 +974,10 @@ The methods that [GenericDockerContainer](#genericdockercontainer) also has work
 
 Creates the definition from an image of MySQL. It also accepts a [DockerClient](#dockerclient).
 
+```php
+$database = MySQLDockerContainer::from(image: 'mysql:8.4');
+```
+
 Raises `ImageNameEmpty` when the name is empty.
 
 #### MySQLDockerContainer::withDatabase
@@ -887,6 +1009,10 @@ $database = $database->withUsername(user: 'app')->withPassword(password: 'secret
 
 Sets the password of the user of [MySQLDockerContainer::withUsername](#mysqldockercontainerwithusername). It stays
 readable as `MYSQL_PASSWORD`.
+
+```php
+$database = $database->withUsername(user: 'reports')->withPassword(password: 'read-only');
+```
 
 #### MySQLDockerContainer::withGrantedHosts
 
@@ -937,18 +1063,34 @@ $database = $database->withReadinessTimeout(timeout: Duration::fromMinutes(minut
 
 Sets the name, as [GenericDockerContainer::withName](#genericdockercontainerwithname) does.
 
+```php
+$database = $database->withName(name: sprintf('orders-database-%s', gethostname()));
+```
+
 #### MySQLDockerContainer::withNetwork
 
 Sets the network, as [GenericDockerContainer::withNetwork](#genericdockercontainerwithnetwork) does.
+
+```php
+$database = $database->withNetwork(name: 'orders');
+```
 
 #### MySQLDockerContainer::withPortMapping
 
 Maps a port, as [GenericDockerContainer::withPortMapping](#genericdockercontainerwithportmapping) does. MySQL listens on
 `3306`.
 
+```php
+$database = $database->withPortMapping(portOnHost: 13306, portOnContainer: 3306);
+```
+
 #### MySQLDockerContainer::withEnvironmentVariable
 
 Sets an environment variable.
+
+```php
+$database = $database->withEnvironmentVariable(key: 'MYSQL_ROOT_HOST', value: 'localhost');
+```
 
 #### MySQLDockerContainer::copyToContainer
 
@@ -956,40 +1098,76 @@ Copies a file or a directory, as [GenericDockerContainer::copyToContainer](#gene
 With [MySQLDockerContainer::withEphemeralStorage](#mysqldockercontainerwithephemeralstorage), the files copied into the
 directory of the data are not seen.
 
+```php
+$directory = '/docker-entrypoint-initdb.d';
+$database = $database->copyToContainer(pathOnHost: __DIR__ . '/seeds/.', pathOnContainer: $directory);
+```
+
 #### MySQLDockerContainer::withVolumeMapping
 
 Mounts a directory of the host, as [GenericDockerContainer::withVolumeMapping](#genericdockercontainerwithvolumemapping)
 does.
+
+```php
+$database = $database->withVolumeMapping(pathOnHost: '/srv/orders/mysql', pathOnContainer: '/etc/mysql/conf.d');
+```
 
 #### MySQLDockerContainer::withoutAutoRemove
 
 Keeps the container after it stops, as
 [GenericDockerContainer::withoutAutoRemove](#genericdockercontainerwithoutautoremove) does.
 
+```php
+$database = $database->withoutAutoRemove();
+```
+
 #### MySQLDockerContainer::withCreateOption
 
 Passes any other option of `docker create`, as
 [GenericDockerContainer::withCreateOption](#genericdockercontainerwithcreateoption) does.
+
+```php
+$database = $database->withCreateOption(name: 'memory', value: '768m');
+```
 
 #### MySQLDockerContainer::withPullTimeout
 
 Limits the creation of the container, as
 [GenericDockerContainer::withPullTimeout](#genericdockercontainerwithpulltimeout) does.
 
+```php
+$database = $database->withPullTimeout(timeout: Duration::fromMinutes(minutes: 15));
+```
+
 #### MySQLDockerContainer::withCommandTimeout
 
 Limits the other Docker commands, as
 [GenericDockerContainer::withCommandTimeout](#genericdockercontainerwithcommandtimeout) does.
+
+```php
+$database = $database->withCommandTimeout(timeout: Duration::fromMinutes(minutes: 10));
+```
 
 #### MySQLDockerContainer::withWaitBeforeRun
 
 Waits before the container is created, as
 [GenericDockerContainer::withWaitBeforeRun](#genericdockercontainerwithwaitbeforerun) does.
 
+```php
+$pause = ContainerWaitForTime::forDuration(duration: Duration::fromSeconds(seconds: 1));
+$database = $database->withWaitBeforeRun(wait: $pause);
+```
+
 #### MySQLDockerContainer::run
 
 Starts a new container, as [GenericDockerContainer::run](#genericdockercontainerrun) does. The result is also a
 [MySQLContainerStarted](#mysqlcontainerstarted). `commands` receives arguments of the server.
+
+```php
+$mySQL = $database->run(commands: ['--max-connections=500']);
+$query = ['mysql', '-uroot', '-proot', '-Ne', 'SELECT @@max_connections'];
+$mySQL->executeAfterStarted(commands: $query)->output(); # 500
+```
 
 Raises `ContainerStoppedUnexpectedly` when MySQL stops while it starts, as it does without a root password, and
 `ContainerWaitTimeout` when the time to be ready ends.
@@ -1000,6 +1178,11 @@ Reuses the running container of the same name, or starts it, as
 [GenericDockerContainer::runIfNotExists](#genericdockercontainerrunifnotexists) does. A reused container is waited for
 too, and receives the database of the definition when it does not have it. The result is also a
 [MySQLContainerStarted](#mysqlcontainerstarted). `commands` receives arguments of the server.
+
+```php
+$mySQL = $database->withName(name: 'orders-database')->runIfNotExists();
+$mySQL->jdbcUrl(options: []); # jdbc:mysql://orders-database:3306/orders
+```
 
 Raises the exceptions of [MySQLDockerContainer::run](#mysqldockercontainerrun), and `ContainerNotReusable` when the
 container of that name is stopped or paused.
@@ -1053,6 +1236,10 @@ when Flyway does not exit in time. When it starts the MySQL of
 
 Creates the definition from an image of Flyway. It also accepts a [DockerClient](#dockerclient).
 
+```php
+$flyway = FlywayDockerContainer::from(image: 'flyway/flyway:13.9.0-alpine');
+```
+
 Raises `ImageNameEmpty` when the name is empty.
 
 #### FlywayDockerContainer::withSource
@@ -1083,6 +1270,10 @@ $flyway = $flyway->withMigrations(pathOnHost: __DIR__ . '/migrations');
 #### FlywayDockerContainer::withNetwork
 
 Sets the network, as [GenericDockerContainer::withNetwork](#genericdockercontainerwithnetwork) does.
+
+```php
+$flyway = $flyway->withNetwork(name: 'orders');
+```
 
 #### FlywayDockerContainer::withSchema
 
@@ -1118,7 +1309,8 @@ $flyway = $flyway->withTimeout(timeout: Duration::fromMinutes(minutes: 5));
 
 #### FlywayDockerContainer::withConnectRetries
 
-Sets how many times to try to connect again. The default is the one of Flyway.
+Sets how many times to try to connect again. The default is the one of Flyway. It waits one second before the first
+retry, and doubles the wait before each of the next ones, up to 120 seconds.
 
 ```php
 $flyway = $flyway->withConnectRetries(retries: 10);
@@ -1145,11 +1337,19 @@ $flyway = $flyway->withEnvironmentVariable(key: 'FLYWAY_OUT_OF_ORDER', value: 't
 Limits the creation of the container, as
 [GenericDockerContainer::withPullTimeout](#genericdockercontainerwithpulltimeout) does.
 
+```php
+$flyway = $flyway->withPullTimeout(timeout: Duration::fromMinutes(minutes: 15));
+```
+
 #### FlywayDockerContainer::withCommandTimeout
 
 Limits the other Docker commands, as
 [GenericDockerContainer::withCommandTimeout](#genericdockercontainerwithcommandtimeout) does. The time of Flyway itself
 is the one of [FlywayDockerContainer::withTimeout](#flywaydockercontainerwithtimeout).
+
+```php
+$flyway = $flyway->withCommandTimeout(timeout: Duration::fromMinutes(minutes: 2));
+```
 
 #### FlywayDockerContainer::onlyWhenEnabled
 
@@ -1172,13 +1372,26 @@ $flyway->migrate()->isSuccessful(); # true
 
 Compares the applied migrations with the files, and fails if one changed.
 
+```php
+$flyway->validate()->isSuccessful(); # true
+```
+
 #### FlywayDockerContainer::repair
 
 Repairs the history table, as after a migration that failed.
 
+```php
+str_contains($flyway->repair()->output(), 'No failed migration detected'); # true
+```
+
 #### FlywayDockerContainer::cleanAndMigrate
 
 **Drops everything in the schema,** then applies all the migrations.
+
+```php
+$output = $flyway->cleanAndMigrate()->output();
+str_contains($output, 'Successfully applied 1 migration'); # true
+```
 
 #### FlywayDockerContainer::cleanAndMigrateSchemas
 
@@ -1214,21 +1427,46 @@ FlywayContainerGated::from(flyway: $flyway, variable: 'RUN_MIGRATIONS')->migrate
 
 Runs [FlywayDockerContainer::migrate](#flywaydockercontainermigrate), or returns `null`.
 
+```php
+putenv('RUN_MIGRATIONS=1');
+$flyway->onlyWhenEnabled(variable: 'RUN_MIGRATIONS')->migrate()?->isSuccessful(); # true
+```
+
 #### FlywayContainerGated::validate
 
 Runs [FlywayDockerContainer::validate](#flywaydockercontainervalidate), or returns `null`.
+
+```php
+putenv('RUN_MIGRATIONS=0');
+$flyway->onlyWhenEnabled(variable: 'RUN_MIGRATIONS')->validate(); # null
+```
 
 #### FlywayContainerGated::repair
 
 Runs [FlywayDockerContainer::repair](#flywaydockercontainerrepair), or returns `null`.
 
+```php
+putenv('RUN_MIGRATIONS=true');
+$flyway->onlyWhenEnabled(variable: 'RUN_MIGRATIONS')->repair(); # null
+```
+
 #### FlywayContainerGated::cleanAndMigrate
 
 Runs [FlywayDockerContainer::cleanAndMigrate](#flywaydockercontainercleanandmigrate), or returns `null`.
 
+```php
+putenv('RUN_MIGRATIONS');
+$flyway->onlyWhenEnabled(variable: 'RUN_MIGRATIONS')->cleanAndMigrate(); # null
+```
+
 #### FlywayContainerGated::cleanAndMigrateSchemas
 
 Runs [FlywayDockerContainer::cleanAndMigrateSchemas](#flywaydockercontainercleanandmigrateschemas), or returns `null`.
+
+```php
+$gated = $flyway->onlyWhenEnabled(variable: 'RUN_MIGRATIONS');
+$gated->cleanAndMigrateSchemas(schemas: ['orders_0', 'orders_1']); # null
+```
 
 ### DockerClient
 
@@ -1264,25 +1502,38 @@ final readonly class Answer implements ExecutionCompleted
     }
 }
 
-final readonly class FakeDockerClient implements DockerClient
+final class FakeDockerClient implements DockerClient
 {
+    private(set) array $received = [];
+
     public function execute(DockerCommand $command): ExecutionCompleted
     {
+        $this->received[] = $command;
+
         return new Answer(output: '');
     }
 
     public function executeWithTimeout(DockerCommandWithTimeout $command): ExecutionCompleted
     {
+        $this->received[] = $command;
+
         # The creation answers with the ID of the container, of 12 characters or more.
         return new Answer(output: $command->toArguments()[1] === 'create' ? '3f4e5d6c7b8a' : 'done');
     }
 }
 
-$execution = GenericDockerContainer::from(image: 'alpine:3.24', client: new FakeDockerClient())
+$client = new FakeDockerClient();
+$execution = GenericDockerContainer::from(image: 'alpine:3.24', client: $client)
     ->runToCompletion(timeout: Duration::fromSeconds(seconds: 60));
 
 $execution->output(); # done
+
+# The command that created the container.
+$isCreation = static fn(DockerCommand $command): bool => $command->toArguments()[1] === 'create';
+$created = array_find($client->received, $isCreation);
 ```
+
+The next examples use this `$client` and this `$created`.
 
 The library raises `ContainerIdEmpty` when the answer to the creation is empty, and `ContainerIdTooShort` when it has
 less than 12 characters.
@@ -1294,10 +1545,18 @@ Runs a [DockerCommand](#dockercommand) without a timeout of its own, and returns
 [GenericDockerContainer::withCommandTimeout](#genericdockercontainerwithcommandtimeout), or in the check of a wait, such
 a command comes through [DockerClient::executeWithTimeout](#dockerclientexecutewithtimeout) instead.
 
+```php
+$client->execute(command: $created)->isSuccessful(); # true
+```
+
 #### DockerClient::executeWithTimeout
 
 Runs a [DockerCommandWithTimeout](#dockercommandwithtimeout) within its timeout, and returns its
 [ExecutionCompleted](#executioncompleted).
+
+```php
+$client->executeWithTimeout(command: $created)->output(); # 3f4e5d6c7b8a
+```
 
 ### DockerCommand
 
@@ -1307,6 +1566,11 @@ A command that a [DockerClient](#dockerclient) receives.
 
 Returns the command line as a list. The first element is the executable.
 
+```php
+$created->toArguments()[1];                             # create
+in_array('alpine:3.24', $created->toArguments(), true); # true
+```
+
 ### DockerCommandWithTimeout
 
 A [DockerCommand](#dockercommand) with a timeout of its own.
@@ -1314,6 +1578,10 @@ A [DockerCommand](#dockercommand) with a timeout of its own.
 #### DockerCommandWithTimeout::timeout
 
 Returns the time that the command may take.
+
+```php
+$created->timeout()->toSeconds(); # 300
+```
 
 ## FAQ
 

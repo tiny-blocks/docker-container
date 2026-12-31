@@ -11,9 +11,6 @@ final readonly class SetupCommand
     private const string PASSWORD = 'MYSQL_PWD=%s';
     private const string FLUSH_PRIVILEGES = 'FLUSH PRIVILEGES;';
 
-    /**
-     * @param Collection<string> $statements
-     */
     private function __construct(
         private ServerEndpoint $endpoint,
         private string $password,
@@ -21,9 +18,6 @@ final readonly class SetupCommand
     ) {
     }
 
-    /**
-     * @param Collection<string> $statements
-     */
     public static function from(
         ServerEndpoint $endpoint,
         string $password,

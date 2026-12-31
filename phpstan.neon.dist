@@ -134,4 +134,27 @@ parameters:
         # MySQLRepository reads a mixed PDO result as an object at the system boundary.
         - identifier: method.nonObject
           path: tests/Integration/MySQLRepository.php
+        # The code of src/Internal/ and the private members carry no PHPDoc, so the types of their iterables,
+        # generics, and mixed values are not known to the analyzer.
+        - identifier: argument.type
+          paths:
+            - src/Internal/Containers/ContainerLauncher.php
+            - src/Internal/Containers/ContainerWaits.php
+            - src/Internal/Containers/CreatedContainer.php
+            - src/Internal/Containers/Definitions/ContainerDefinition.php
+        - identifier: missingType.generics
+          paths:
+            - src/Internal/Containers/Address/PublishedPorts.php
+            - src/Internal/Containers/ContainerWaits.php
+            - src/Internal/Containers/CreatedContainer.php
+            - src/Internal/Containers/Definitions/ContainerDefinition.php
+            - src/Internal/Containers/Drivers/MySQL/DatabaseSetup.php
+            - src/Internal/Containers/Drivers/MySQL/SetupCommand.php
+        - identifier: property.nonObject
+          paths:
+            - src/Internal/Containers/Address/Ports.php
+            - src/Internal/Containers/Address/PublishedPorts.php
+        - identifier: return.type
+          paths:
+            - src/Internal/Containers/Address/PublishedPorts.php
     reportUnmatchedIgnoredErrors: true

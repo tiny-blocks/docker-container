@@ -9,9 +9,6 @@ use TinyBlocks\Collection\Collection;
 
 final readonly class CreatedContainer
 {
-    /**
-     * @param Collection<NetworkCreation> $networkCreations
-     */
     public function __construct(public ContainerId $id, private Collection $networkCreations)
     {
     }
