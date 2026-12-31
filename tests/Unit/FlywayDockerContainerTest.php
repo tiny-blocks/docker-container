@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Test\TinyBlocks\DockerContainer\Unit;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Test\TinyBlocks\DockerContainer\Models\InspectResponseFixture;
 use TinyBlocks\DockerContainer\Exceptions\ContainerExitUnsuccessful;
@@ -16,6 +17,8 @@ use TinyBlocks\Time\Duration;
 
 final class FlywayDockerContainerTest extends TestCase
 {
+    private const string MIGRATIONS = __DIR__ . '/../Integration/Database/Migrations';
+
     private ClientMock $client;
 
     protected function setUp(): void
@@ -810,6 +813,47 @@ final class FlywayDockerContainerTest extends TestCase
         $flyway->migrate();
     }
 
+    public function testCleanAndMigrateSchemasWhenASingleSchemaIsGivenThenNothingIsCopied(): void
+    {
+        /** @Given a MySQL container definition */
+        $mySQL = DefinedMySQLContainer::definedWith(client: $this->client, database: 'app', hostname: 'copied-db');
+
+        /** @And the Docker daemon creates the Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And a Flyway container with the MySQL source and migrations that do not read the schema */
+        $flyway = FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client)
+            ->withSource(container: $mySQL)
+            ->withMigrations(pathOnHost: self::MIGRATIONS);
+
+        /** @When cleanAndMigrateSchemas is called with the same schema twice */
+        $flyway->cleanAndMigrateSchemas(schemas: ['app', 'app']);
+
+        /** @Then the last command should be the removal of Flyway, with no copy after it */
+        self::assertStringStartsWith('docker rm', array_last($this->client->executedCommandLines()));
+    }
+
+    public function testCleanAndMigrateSchemasWhenMySQLCopiesThenTheTimeoutCountsPerSchema(): void
+    {
+        /** @Given a MySQL container definition */
+        $mySQL = DefinedMySQLContainer::definedWith(client: $this->client, database: 'app', hostname: 'copied-db');
+
+        /** @And the Docker daemon creates the Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And a Flyway container with the MySQL source and migrations that do not read the schema */
+        $flyway = FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client)
+            ->withSource(container: $mySQL)
+            ->withMigrations(pathOnHost: self::MIGRATIONS)
+            ->withTimeout(timeout: Duration::fromSeconds(seconds: 30));
+
+        /** @When cleanAndMigrateSchemas is called with three schemas */
+        $flyway->cleanAndMigrateSchemas(schemas: ['app', 'app_0', 'app_1']);
+
+        /** @Then Flyway should have the timeout of one schema, and the copy the timeout of two */
+        self::assertSame([30, 60], array_slice($this->client->requestedTimeouts(), -2));
+    }
+
     public function testMigrateWhenFlywayOutlastsTimeoutThenTheInterruptedCommandIsItsCause(): void
     {
         /** @Given a Flyway container */
@@ -849,6 +893,67 @@ final class FlywayDockerContainerTest extends TestCase
         $commandLine = $this->client->executedCommandLines()[0];
         self::assertStringContainsString('--entrypoint sh ', $commandLine);
         self::assertStringContainsString('--env FLYWAY_CLEAN_DISABLED=false ', $commandLine);
+    }
+
+    public function testCleanAndMigrateSchemasWhenMySQLCopiesThenTheOutputOfFlywayIsReturned(): void
+    {
+        /** @Given a MySQL container definition */
+        $mySQL = DefinedMySQLContainer::definedWith(client: $this->client, database: 'app', hostname: 'copied-db');
+
+        /** @And the Docker daemon creates the Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And a Flyway container with the MySQL source and migrations that do not read the schema */
+        $flyway = FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client)
+            ->withSource(container: $mySQL)
+            ->withMigrations(pathOnHost: self::MIGRATIONS);
+
+        /** @And Flyway reports the migration of the first schema */
+        $this->client->withDockerAttachedStartResponse(output: 'app is migrated');
+
+        /** @When cleanAndMigrateSchemas is called with two schemas */
+        $execution = $flyway->cleanAndMigrateSchemas(schemas: ['app', 'app_0']);
+
+        /** @Then the outcome should carry what Flyway wrote */
+        self::assertSame('app is migrated', $execution->output());
+    }
+
+    public function testCleanAndMigrateSchemasWhenMySQLCannotCopyThenFlywayMigratesTheOthers(): void
+    {
+        /** @Given a MySQL container definition */
+        $mySQL = DefinedMySQLContainer::definedWith(client: $this->client, database: 'app', hostname: 'copied-db');
+
+        /** @And the Docker daemon creates the Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And a Flyway container with the MySQL source and migrations that do not read the schema */
+        $flyway = FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client)
+            ->withSource(container: $mySQL)
+            ->withMigrations(pathOnHost: self::MIGRATIONS);
+
+        /** @And MySQL refuses to copy the first schema */
+        $this->client->withDockerExecuteResponse(output: '', isSuccessful: false);
+
+        /** @And the Docker daemon creates a second Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And each Flyway container reports the schemas it migrated */
+        $this->client->withDockerAttachedStartResponse(output: 'app is migrated');
+        $this->client->withDockerAttachedStartResponse(output: 'app_0 and app_1 are migrated');
+
+        /** @When cleanAndMigrateSchemas is called with three schemas */
+        $execution = $flyway->cleanAndMigrateSchemas(schemas: ['app', 'app_0', 'app_1']);
+
+        /** @Then Flyway should migrate the schemas that were not copied */
+        $created = array_filter(
+            $this->client->executedArguments(),
+            static fn(array $arguments): bool => $arguments[1] === 'create'
+        );
+        self::assertSame(['sh', 'app_0', 'app_1'], array_slice(array_last($created), -3));
+
+        /** @And the successful outcome should carry both outputs */
+        self::assertTrue($execution->isSuccessful());
+        self::assertSame("app is migrated\napp_0 and app_1 are migrated", $execution->output());
     }
 
     public function testMigrateWhenFlywayFailsThenContainerExitUnsuccessfulCarriesFlywayError(): void
@@ -928,6 +1033,65 @@ final class FlywayDockerContainerTest extends TestCase
         self::assertSame(['JAVA_ARGS=-Xmx256m'], $javaArguments);
     }
 
+    public function testCleanAndMigrateSchemasWhenMigrationsIgnoreTheSchemaThenMySQLCopiesTheFirst(): void
+    {
+        /** @Given a MySQL container definition */
+        $mySQL = DefinedMySQLContainer::definedWith(client: $this->client, database: 'app', hostname: 'copied-db');
+
+        /** @And the Docker daemon creates the Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And a Flyway container with the MySQL source and migrations that do not read the schema */
+        $flyway = FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client)
+            ->withSource(container: $mySQL)
+            ->withMigrations(pathOnHost: self::MIGRATIONS)
+            ->withTable(table: 'versions');
+
+        /** @When cleanAndMigrateSchemas is called with three schemas, one of them repeated */
+        $flyway->cleanAndMigrateSchemas(schemas: ['app', 'app_0', 'app_1', 'app_0']);
+
+        /** @Then Flyway should migrate only the first schema */
+        $executed = $this->client->executedArguments();
+        $created = array_filter($executed, static fn(array $arguments): bool => $arguments[1] === 'create');
+        self::assertCount(2, $created);
+        self::assertSame(['sh', 'app'], array_slice(array_last($created), -2));
+
+        /** @And MySQL should copy it once to each of the others, with its history table */
+        self::assertSame(
+            [
+                'docker',
+                'exec',
+                'copied-db',
+                'env',
+                'MYSQL_PWD=root',
+                'sh',
+                '-c',
+                implode(' ', [
+                    'set -e; matches=$1; schema=$2; history=$3; shift 3;',
+                    '[ "$(mysql -uroot -NBe "$matches")" = 1 ];',
+                    'files=$(mktemp -d); trap \'rm -rf "$files"\' EXIT;',
+                    'dump() { mysqldump -uroot --hex-blob --skip-comments --no-tablespaces',
+                    '--set-gtid-purged=OFF "$@"; };',
+                    'dump --events --routines --ignore-table="$schema.$history" "$schema" > "$files/schema";',
+                    'if grep -qF -e "$schema" "$files/schema"; then exit 1; fi;',
+                    'dump "$schema" "$history" > "$files/history";',
+                    'while [ $# -gt 0 ]; do',
+                    '{ echo "$1"; cat "$files/schema" "$files/history"; echo "$2"; } | mysql -uroot; shift 2; done'
+                ]),
+                'sh',
+                'SELECT COUNT(*) = 0 FROM information_schema.schemata WHERE default_collation_name <> '
+                . "@@collation_server AND schema_name IN ('app', 'app_0', 'app_1');",
+                'app',
+                'versions',
+                'DROP DATABASE IF EXISTS `app_0`; CREATE DATABASE `app_0`; USE `app_0`;',
+                "UPDATE `versions` SET script = '`app_0`' WHERE type = 'SCHEMA';",
+                'DROP DATABASE IF EXISTS `app_1`; CREATE DATABASE `app_1`; USE `app_1`;',
+                "UPDATE `versions` SET script = '`app_1`' WHERE type = 'SCHEMA';"
+            ],
+            array_last($executed)
+        );
+    }
+
     public function testCleanAndMigrateSchemasWhenFlywayFailsForASchemaThenFlywayContainerIsRemoved(): void
     {
         /** @Given a Flyway container */
@@ -967,5 +1131,83 @@ final class FlywayDockerContainerTest extends TestCase
 
         /** @Then the creation should be bounded by the pull timeout, and the run by two minutes per schema */
         self::assertSame([300, 240], $this->client->requestedTimeouts());
+    }
+
+    #[DataProvider('settingsThatMayDependOnTheSchema')]
+    public function testCleanAndMigrateSchemasWhenTheResultMayDependOnTheSchemaThenFlywayMigratesEach(
+        string $migrations,
+        array $settings
+    ): void {
+        /** @Given a MySQL container definition */
+        $mySQL = DefinedMySQLContainer::definedWith(client: $this->client, database: 'app', hostname: 'copied-db');
+
+        /** @And the Docker daemon creates the Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And a Flyway container with settings or migrations that may depend on the schema */
+        $flyway = array_reduce(
+            array_keys($settings),
+            static fn(FlywayDockerContainer $flyway, string $key): FlywayDockerContainer => $flyway
+                ->withEnvironmentVariable(key: $key, value: $settings[$key]),
+            FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client)
+                ->withSource(container: $mySQL)
+                ->withMigrations(pathOnHost: $migrations)
+        );
+
+        /** @When cleanAndMigrateSchemas is called with two schemas */
+        $flyway->cleanAndMigrateSchemas(schemas: ['app', 'app_0']);
+
+        /** @Then a single Flyway container should migrate both */
+        $created = array_filter(
+            $this->client->executedArguments(),
+            static fn(array $arguments): bool => $arguments[1] === 'create'
+        );
+        self::assertCount(2, $created);
+        self::assertSame(['sh', 'app', 'app_0'], array_slice(array_last($created), -3));
+
+        /** @And nothing should be copied after it */
+        self::assertStringStartsWith('docker rm', array_last($this->client->executedCommandLines()));
+    }
+
+    public function testCleanAndMigrateSchemasWhenTheCopyIsInterruptedThenDockerCommandExecutionFailed(): void
+    {
+        /** @Given a MySQL container definition */
+        $mySQL = DefinedMySQLContainer::definedWith(client: $this->client, database: 'app', hostname: 'copied-db');
+
+        /** @And the Docker daemon creates the Flyway container */
+        $this->client->withDockerCreateResponse(output: InspectResponseFixture::containerId());
+
+        /** @And a Flyway container with the MySQL source and migrations that do not read the schema */
+        $flyway = FlywayDockerContainer::from(image: 'flyway/flyway:12-alpine', client: $this->client)
+            ->withSource(container: $mySQL)
+            ->withMigrations(pathOnHost: self::MIGRATIONS);
+
+        /** @And the copy is interrupted when its timeout is reached */
+        $this->client->withDockerExecuteException(
+            exception: DockerCommandExecutionFailed::from(reason: 'timeout', command: 'docker exec')
+        );
+
+        /** @Then the failure should be thrown, since MySQL may still be copying */
+        $this->expectException(DockerCommandExecutionFailed::class);
+        $this->expectExceptionMessage('timeout');
+
+        /** @When cleanAndMigrateSchemas is called with two schemas */
+        $flyway->cleanAndMigrateSchemas(schemas: ['app', 'app_0']);
+    }
+
+    public static function settingsThatMayDependOnTheSchema(): array
+    {
+        $template = '%s/../Integration/Database/%s';
+
+        return [
+            'Other URL'              => [self::MIGRATIONS, ['FLYWAY_URL' => 'jdbc:mysql://other:3306/app']],
+            'Script migration'       => [sprintf($template, __DIR__, 'ScriptMigrations'), []],
+            'Other locations'        => [self::MIGRATIONS, ['FLYWAY_LOCATIONS' => 'filesystem:/other']],
+            'Missing directory'      => ['/host/migrations', []],
+            'Schema not created'     => [self::MIGRATIONS, ['FLYWAY_CREATE_SCHEMAS' => 'false']],
+            'Other default schema'   => [self::MIGRATIONS, ['FLYWAY_DEFAULT_SCHEMA' => 'app']],
+            'Function in migration'  => [sprintf($template, __DIR__, 'SchemaFunctionMigrations'), []],
+            'Placeholder in the SQL' => [sprintf($template, __DIR__, 'PlaceholderMigrations'), []]
+        ];
     }
 }

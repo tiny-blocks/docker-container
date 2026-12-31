@@ -8,10 +8,6 @@ use TinyBlocks\DockerContainer\MySQLDockerContainer;
 
 final readonly class FlywaySource
 {
-    private const string HISTORY_TABLE = 'schema_history';
-    private const string ROOT_USERNAME = 'root';
-    private const int JDBC_URL_SEGMENTS = 4;
-
     private function __construct(private ?MySQLDockerContainer $container)
     {
     }
@@ -26,21 +22,8 @@ final readonly class FlywaySource
         return new FlywaySource(container: null);
     }
 
-    public function toSettings(): array
+    public function run(): ?RunningSource
     {
-        if (is_null($this->container)) {
-            return [];
-        }
-
-        $sourceStarted = $this->container->runIfNotExists();
-        $database = array_last(explode('/', $sourceStarted->jdbcUrl(options: []), self::JDBC_URL_SEGMENTS));
-
-        return [
-            'FLYWAY_URL'      => $sourceStarted->jdbcUrl(),
-            'FLYWAY_USER'     => self::ROOT_USERNAME,
-            'FLYWAY_TABLE'    => self::HISTORY_TABLE,
-            'FLYWAY_SCHEMAS'  => $database,
-            'FLYWAY_PASSWORD' => $sourceStarted->environmentVariables()->valueBy(key: 'MYSQL_ROOT_PASSWORD')
-        ];
+        return is_null($this->container) ? null : RunningSource::from(container: $this->container->runIfNotExists());
     }
 }
