@@ -11,11 +11,6 @@ use TinyBlocks\DockerContainer\Waits\ContainerWaitBeforeStarted;
 
 final readonly class ContainerWaits
 {
-    /**
-     * @param Collection<ContainerWaitBeforeStarted> $beforeRun
-     * @param Collection<ContainerWaitAfterStarted> $readiness
-     * @param Collection<ContainerWaitAfterStarted> $afterStarted
-     */
     private function __construct(
         private Collection $beforeRun,
         private Collection $readiness,

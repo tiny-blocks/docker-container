@@ -305,7 +305,10 @@ final readonly class FlywayDockerContainer
     /**
      * Returns a copy of the FlywayDockerContainer with the number of database connection retries replaced.
      *
-     * @param int $retries The number of connection retries, one second apart.
+     * <p>Flyway waits one second before the first retry, and doubles the wait before each of the next ones, up to 120
+     * seconds. The setting <code>FLYWAY_CONNECT_RETRIES_INTERVAL</code> changes that limit.</p>
+     *
+     * @param int $retries The number of connection retries.
      * @return FlywayDockerContainer The copy with the new number of retries.
      */
     public function withConnectRetries(int $retries): FlywayDockerContainer

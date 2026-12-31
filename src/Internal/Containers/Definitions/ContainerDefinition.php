@@ -15,16 +15,6 @@ final readonly class ContainerDefinition
 {
     private const int DEFAULT_PULL_TIMEOUT_IN_SECONDS = 300;
 
-    /**
-     * @param Collection<Network> $networks
-     * @param Collection<Entrypoint> $entrypoint
-     * @param Collection<TmpfsMount> $tmpfsMounts
-     * @param Collection<PortMapping> $portMappings
-     * @param Collection<CreateOption> $createOptions
-     * @param Collection<VolumeMapping> $volumeMappings
-     * @param Collection<CopyInstruction> $copyInstructions
-     * @param Collection<EnvironmentVariable> $environmentVariables
-     */
     private function __construct(
         public Name $name,
         public ContainerUser $user,

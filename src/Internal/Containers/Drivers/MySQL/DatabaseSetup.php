@@ -18,9 +18,6 @@ final readonly class DatabaseSetup
     private const string GRANT_DATABASE = "GRANT ALL ON %s.* TO %s@'%%';";
     private const string CREATE_DATABASE = 'CREATE DATABASE IF NOT EXISTS %s;';
 
-    /**
-     * @param Collection<string> $statements
-     */
     private function __construct(private Collection $statements, private string $rootPassword)
     {
     }
