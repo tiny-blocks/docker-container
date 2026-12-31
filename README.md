@@ -1395,9 +1395,15 @@ str_contains($output, 'Successfully applied 1 migration'); # true
 
 #### FlywayDockerContainer::cleanAndMigrateSchemas
 
-**Drops everything in several schemas,** then applies all the migrations to each one, in one Flyway container. It is
-faster than one container per schema. Each has its own history table. They run in order, and the first that fails stops
-the others. The timeout counts per schema.
+**Drops everything in several schemas,** then applies all the migrations to each one. Each has its own history table.
+The first that fails stops the others. The timeout counts per schema.
+
+With [FlywayDockerContainer::withSource](#flywaydockercontainerwithsource) and
+[FlywayDockerContainer::withMigrations](#flywaydockercontainerwithmigrations), Flyway migrates the first schema and
+MySQL copies it to the others, which is much faster. Flyway migrates each one when the result may depend on the schema:
+a migration that is not SQL, that uses a `${flyway:...}` placeholder, `DATABASE()`, or `SCHEMA()`, a schema with another
+collation, or a value of your own for `FLYWAY_URL`, `FLYWAY_LOCATIONS`, `FLYWAY_CREATE_SCHEMAS`, or
+`FLYWAY_DEFAULT_SCHEMA`.
 
 ```php
 $flyway->cleanAndMigrateSchemas(schemas: ['orders_0', 'orders_1'])->isSuccessful(); # true

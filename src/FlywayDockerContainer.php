@@ -20,6 +20,7 @@ use TinyBlocks\DockerContainer\Internal\Client\TimeBoundClient;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\ContainerDefinition;
 use TinyBlocks\DockerContainer\Internal\Containers\Drivers\Flyway\FlywaySchemas;
 use TinyBlocks\DockerContainer\Internal\Containers\Drivers\Flyway\FlywaySettings;
+use TinyBlocks\DockerContainer\Internal\Containers\Drivers\Flyway\SchemasMigration;
 use TinyBlocks\DockerContainer\Internal\Containers\OneShotContainer;
 use TinyBlocks\Time\Duration;
 
@@ -32,7 +33,6 @@ use TinyBlocks\Time\Duration;
  */
 final readonly class FlywayDockerContainer
 {
-    private const string MIGRATIONS_ON_CONTAINER = '/flyway/migrations';
     private const int DEFAULT_TIMEOUT_IN_SECONDS = 120;
 
     private function __construct(
@@ -202,16 +202,11 @@ final readonly class FlywayDockerContainer
      */
     public function withMigrations(string $pathOnHost): FlywayDockerContainer
     {
-        $template = 'filesystem:%s';
-
         return clone($this, [
-            'settings'  => $this->settings->with(
-                key: 'FLYWAY_LOCATIONS',
-                value: sprintf($template, self::MIGRATIONS_ON_CONTAINER)
-            ),
+            'settings'   => $this->settings->withMigrations(pathOnHost: $pathOnHost),
             'definition' => $this->definition->withCopyInstruction(
                 pathOnHost: $pathOnHost,
-                pathOnContainer: self::MIGRATIONS_ON_CONTAINER
+                pathOnContainer: FlywaySettings::MIGRATIONS_ON_CONTAINER
             )
         ]);
     }
@@ -317,17 +312,16 @@ final readonly class FlywayDockerContainer
     }
 
     /**
-     * Runs the Flyway clean command followed by migrate once for each schema, in a single Flyway container, and blocks
-     * until Flyway exits.
+     * Cleans each schema and applies every migration to it, and blocks until all of them are ready.
      *
-     * <p>Each schema ends exactly as <code>withSchema($schema)->cleanAndMigrate()</code> leaves it: cleaned, migrated,
-     * and with its own history table. The schemas are migrated in order, the migrations are copied and the MySQL
-     * source is checked once for all of them, and the first schema Flyway fails on stops the run. The timeout of
-     * each schema is the one set by withTimeout(), so the run waits up to that timeout times the number of
-     * schemas.</p>
+     * <p>Each schema ends as <code>withSchema($schema)->cleanAndMigrate()</code> leaves it: cleaned, migrated, and with
+     * its own history table. With a MySQL source and migrations that do not depend on the schema they run on, Flyway
+     * migrates the first schema and MySQL copies it to the others, history included. Otherwise, Flyway migrates each
+     * one, in order, in a single container. The first schema that fails stops the run. The timeout of each schema is
+     * the one set by withTimeout(), so the run waits up to that timeout times the number of schemas.</p>
      *
      * @param array<int, string> $schemas The schemas to clean and migrate, in order.
-     * @return ExecutionCompleted The successful outcome, carrying the Flyway output of every schema.
+     * @return ExecutionCompleted The successful outcome, carrying the Flyway output of the schemas it migrated.
      * @throws SchemaListEmpty If no schema is given.
      * @throws ContainerIdEmpty If the client reports an empty container ID.
      * @throws ContainerIdTooShort If the client reports a container ID shorter than 12 characters.
@@ -339,17 +333,12 @@ final readonly class FlywayDockerContainer
      */
     public function cleanAndMigrateSchemas(array $schemas): ExecutionCompleted
     {
-        $flywaySchemas = FlywaySchemas::from(schemas: $schemas);
-
-        return new OneShotContainer(client: $this->client)->run(
-            timeout: $flywaySchemas->timeoutFor(timeout: $this->timeout),
-            commands: $flywaySchemas->toCommands(),
-            definition: $flywaySchemas->applyTo(
-                definition: $this->settings
-                    ->applyTo(definition: $this->definition)
-                    ->withEnvironmentVariable(key: 'FLYWAY_CLEAN_DISABLED', value: 'false')
-            )
-        );
+        return new SchemasMigration(
+            client: $this->client,
+            timeout: $this->timeout,
+            settings: $this->settings,
+            definition: $this->definition
+        )->run(schemas: FlywaySchemas::from(schemas: $schemas));
     }
 
     /**

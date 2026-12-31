@@ -28,7 +28,8 @@ parameters:
               - src/Internal/Containers/Drivers/MySQL/JdbcUrl.php
               - src/Internal/Containers/Drivers/Flyway/FlywaySchemas.php
               - src/Internal/Containers/Drivers/Flyway/FlywaySettings.php
-              - src/Internal/Containers/Drivers/Flyway/FlywaySource.php
+              - src/Internal/Containers/Drivers/Flyway/RunningSource.php
+              - src/Internal/Containers/Drivers/MySQL/SchemaCopy.php
               - src/Internal/Containers/Drivers/MySQL/SetupCommand.php
               - src/Internal/Containers/Drivers/MySQL/DatabaseDefinition.php
               - src/Internal/Containers/Drivers/MySQL/ServerEndpoint.php
@@ -92,6 +93,7 @@ parameters:
               - tests/Models/InspectResponseFixture.php
               - tests/Unit/ClientMock.php
               - tests/Unit/DockerExecutable.php
+              - tests/Unit/FlywayDockerContainerTest.php
               - tests/Unit/GenericDockerContainerTest.php
               - tests/Unit/HostMock.php
               - tests/Unit/MySQLDockerContainerTest.php
@@ -142,6 +144,9 @@ parameters:
             - src/Internal/Containers/ContainerWaits.php
             - src/Internal/Containers/CreatedContainer.php
             - src/Internal/Containers/Definitions/ContainerDefinition.php
+            - src/Internal/Containers/Drivers/Flyway/FlywaySchemas.php
+            - src/Internal/Containers/Drivers/Flyway/Migrations.php
+            - src/Internal/Containers/Drivers/MySQL/SchemaCopy.php
         - identifier: missingType.generics
           paths:
             - src/Internal/Containers/Address/PublishedPorts.php
@@ -157,4 +162,5 @@ parameters:
         - identifier: return.type
           paths:
             - src/Internal/Containers/Address/PublishedPorts.php
+            - src/Internal/Containers/Drivers/Flyway/FlywaySettings.php
     reportUnmatchedIgnoredErrors: true

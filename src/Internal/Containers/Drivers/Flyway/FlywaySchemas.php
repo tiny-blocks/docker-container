@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace TinyBlocks\DockerContainer\Internal\Containers\Drivers\Flyway;
 
+use TinyBlocks\DockerContainer\DockerClient;
 use TinyBlocks\DockerContainer\Exceptions\SchemaListEmpty;
+use TinyBlocks\DockerContainer\ExecutionCompleted;
 use TinyBlocks\DockerContainer\Internal\Containers\Definitions\ContainerDefinition;
+use TinyBlocks\DockerContainer\Internal\Containers\OneShotContainer;
 use TinyBlocks\Time\Duration;
 
 final readonly class FlywaySchemas
@@ -27,9 +30,29 @@ final readonly class FlywaySchemas
         return new FlywaySchemas(schemas: $schemas);
     }
 
-    public function applyTo(ContainerDefinition $definition): ContainerDefinition
+    public function first(): FlywaySchemas
     {
-        return $definition->withEntrypoint(executable: self::SHELL);
+        return new FlywaySchemas(schemas: array_slice($this->schemas, 0, 1));
+    }
+
+    public function others(): FlywaySchemas
+    {
+        return new FlywaySchemas(schemas: array_diff(array_unique($this->schemas), $this->first()->schemas));
+    }
+
+    public function isEmpty(): bool
+    {
+        return $this->schemas === [];
+    }
+
+    public function toArray(): array
+    {
+        return $this->schemas;
+    }
+
+    public function toString(): string
+    {
+        return implode(', ', $this->schemas);
     }
 
     public function timeoutFor(Duration $timeout): Duration
@@ -37,8 +60,17 @@ final readonly class FlywaySchemas
         return Duration::fromSeconds(seconds: ($timeout->toSeconds() * count($this->schemas)));
     }
 
-    public function toCommands(): array
-    {
-        return ['-c', self::CLEAN_AND_MIGRATE_EACH, self::SHELL, ...$this->schemas];
+    public function cleanAndMigrate(
+        DockerClient $client,
+        Duration $timeout,
+        ContainerDefinition $definition
+    ): ExecutionCompleted {
+        return new OneShotContainer(client: $client)->run(
+            timeout: $this->timeoutFor(timeout: $timeout),
+            commands: ['-c', self::CLEAN_AND_MIGRATE_EACH, self::SHELL, ...$this->schemas],
+            definition: $definition
+                ->withEntrypoint(executable: self::SHELL)
+                ->withEnvironmentVariable(key: 'FLYWAY_CLEAN_DISABLED', value: 'false')
+        );
     }
 }
