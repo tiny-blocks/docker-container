@@ -6,7 +6,10 @@ namespace TinyBlocks\DockerContainer\Internal\Waits;
 
 use TinyBlocks\DockerContainer\Internal\Containers\WatchableContainer;
 use TinyBlocks\DockerContainer\Waits\Conditions\ContainerReady;
+use TinyBlocks\Time\Deadline;
 use TinyBlocks\Time\Duration;
+use TinyBlocks\Time\Elapsed;
+use TinyBlocks\Time\SystemMonotonicClock;
 
 final readonly class ReadinessPoll
 {
@@ -19,7 +22,10 @@ final readonly class ReadinessPoll
 
     public function untilReady(): void
     {
-        $deadline = Deadline::after(timeout: $this->timeout);
+        $deadline = Deadline::after(
+            clock: new SystemMonotonicClock(),
+            limit: Elapsed::fromDuration(duration: $this->timeout)
+        );
         $check = new TimedCheck(deadline: $deadline, condition: $this->condition);
 
         if ($check->isReady()) {

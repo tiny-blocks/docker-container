@@ -9,10 +9,14 @@ use TinyBlocks\DockerContainer\Internal\Client\CommandLineDockerClient;
 use TinyBlocks\DockerContainer\Internal\Client\LogReadingClient;
 use TinyBlocks\DockerContainer\Internal\Client\TimeBoundClient;
 use TinyBlocks\DockerContainer\Waits\Conditions\ContainerReady;
+use TinyBlocks\Time\Deadline;
 use TinyBlocks\Time\Duration;
 
 final class TimedCheck implements ContainerReady
 {
+    private const int LONGEST_LIMIT_IN_SECONDS = 1_000_000_000;
+    private const int SHORTEST_LIMIT_IN_SECONDS = 1;
+
     private static ?Deadline $inProgress = null;
 
     public function __construct(private readonly Deadline $deadline, private readonly ContainerReady $condition)
@@ -30,13 +34,21 @@ final class TimedCheck implements ContainerReady
 
     public static function limit(Duration $timeout): Duration
     {
-        return (TimedCheck::$inProgress?->limit(timeout: $timeout) ?? $timeout);
+        if (is_null(TimedCheck::$inProgress)) {
+            return $timeout;
+        }
+
+        $left = TimedCheck::$inProgress->remaining()->toDuration()->toSeconds();
+        $seconds = min(self::LONGEST_LIMIT_IN_SECONDS, max(self::SHORTEST_LIMIT_IN_SECONDS, $left));
+        $limit = Duration::fromSeconds(seconds: $seconds);
+
+        return $timeout->isZero() || $timeout->isGreaterThan(other: $limit) ? $limit : $timeout;
     }
 
     public function isReady(): bool
     {
         $outer = TimedCheck::$inProgress;
-        TimedCheck::$inProgress = $this->deadline->earliest(other: $outer);
+        TimedCheck::$inProgress = is_null($outer) ? $this->deadline : $this->deadline->earliest(other: $outer);
 
         try {
             return $this->condition->isReady();

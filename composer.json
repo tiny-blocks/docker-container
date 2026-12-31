@@ -31,7 +31,7 @@
         "symfony/process": "^7.4.27 || ^8.2",
         "tiny-blocks/collection": "^2.10",
         "tiny-blocks/ksuid": "^4.0",
-        "tiny-blocks/time": "^2.12"
+        "tiny-blocks/time": "^2.13"
     },
     "require-dev": {
         "ergebnis/composer-normalize": "^2.59",
@@ -54,7 +54,6 @@
         },
         "files": [
             "tests/Unit/Internal/Containers/Overrides/host.php",
-            "tests/Unit/Internal/Waits/Overrides/clock.php",
             "tests/Unit/Internal/Waits/Overrides/socket.php",
             "tests/Unit/Waits/Overrides/clock.php"
         ]

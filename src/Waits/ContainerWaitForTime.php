@@ -6,14 +6,14 @@ namespace TinyBlocks\DockerContainer\Waits;
 
 use TinyBlocks\DockerContainer\ContainerStarted;
 use TinyBlocks\Time\Duration;
+use TinyBlocks\Time\Elapsed;
+use TinyBlocks\Time\SystemSleeper;
 
 /**
  * Wait strategy that pauses for a fixed duration, before a container runs or after it starts.
  */
 final readonly class ContainerWaitForTime implements ContainerWaitBeforeStarted, ContainerWaitAfterStarted
 {
-    private const int MICROSECONDS_PER_SECOND = 1_000_000;
-
     private function __construct(private Duration $duration)
     {
     }
@@ -36,6 +36,8 @@ final readonly class ContainerWaitForTime implements ContainerWaitBeforeStarted,
 
     public function waitBefore(): void
     {
-        usleep($this->duration->toSeconds() * self::MICROSECONDS_PER_SECOND);
+        $pause = Elapsed::fromDuration(duration: $this->duration);
+
+        SystemSleeper::create()->sleep(microseconds: $pause->toMicroseconds());
     }
 }

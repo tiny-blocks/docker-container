@@ -2,11 +2,12 @@
 
 declare(strict_types=1);
 
-namespace TinyBlocks\DockerContainer\Waits;
+namespace TinyBlocks\Time;
 
 use Test\TinyBlocks\DockerContainer\Unit\ClockMock;
 
 use function hrtime as monotonicTime;
+use function sleep as pauseSeconds;
 use function usleep as pause;
 
 function hrtime(bool $asNumber): float|int
@@ -16,6 +17,17 @@ function hrtime(bool $asNumber): float|int
     }
 
     return monotonicTime(true);
+}
+
+function sleep(int $seconds): int
+{
+    if (ClockMock::isFrozen()) {
+        ClockMock::sleepFor(microseconds: ($seconds * 1_000_000));
+
+        return 0;
+    }
+
+    return pauseSeconds($seconds);
 }
 
 function usleep(int $microseconds): void
