@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace TinyBlocks\DockerContainer\Internal\Containers;
 
 use TinyBlocks\DockerContainer\Exceptions\DockerCommandExecutionFailed;
-use TinyBlocks\DockerContainer\Internal\Waits\Deadline;
 use TinyBlocks\DockerContainer\Internal\Waits\PollInterval;
+use TinyBlocks\Time\Deadline;
 use TinyBlocks\Time\Duration;
+use TinyBlocks\Time\Elapsed;
+use TinyBlocks\Time\SystemMonotonicClock;
 
 final readonly class NameConflict
 {
@@ -19,10 +21,12 @@ final readonly class NameConflict
 
     public static function begin(Name $name, ContainerLookup $lookup): NameConflict
     {
+        $limit = Elapsed::fromDuration(duration: Duration::fromSeconds(seconds: self::TIMEOUT_IN_SECONDS));
+
         return new NameConflict(
             name: $name,
             lookup: $lookup,
-            deadline: Deadline::after(timeout: Duration::fromSeconds(seconds: self::TIMEOUT_IN_SECONDS))
+            deadline: Deadline::after(clock: new SystemMonotonicClock(), limit: $limit)
         );
     }
 
